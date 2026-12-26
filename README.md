@@ -1,10 +1,22 @@
-# dotrs-audio (v0.0.5)
+# dotrs-audio (v0.0.6)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.5）
+## 主な特徴（v0.0.6）
 
-- **`dotrs-audio-synth` 新設（ファミコン風 4 系統ボイス ＋ 5ch チップチューンミキサ）**
+- **汎用シンセサイザ DSP 基盤（`dotrs-audio-synth` 拡張）**
+  - `dotrs::System::MathF`（3 環境 0 ULP 決定論演算）を用いた **6 種汎用オシレータ波形**（`Sine`・`Saw`・連続可変デューティ `VariablePulse`・連続三角波 `Triangle`・決定論 `WhiteNoise`・Paul Kellet 7 段 1/f `PinkNoise`、`PolyBlep` / `Raw` 切替対応）。
+  - **ADSR エンベロープ**（サンプルカウント基準、`Linear` / `Exponential` カーブ、ワンショット自動保持 `sustain_hold_secs`、クリック防止リトリガ）。
+  - **LFO ＆ ピッチ変調**（遅延・フェードイン付き LFO、ビブラート／トレモロ／PWM、リアルタイムピッチベンド、ピッチスイープ＆ステップジャンプ）。
+  - **Biquad フィルタ**（RBJ Audio EQ Cookbook 準拠の `LowPass` / `HighPass` / `BandPass` / `Bypass`、Direct Form II Transposed、サブノーマル・異常値保護内蔵）。
+  - **`SynthVoice` ＆ マルチボイス `GeneralSynth`**（事前確保・レンダー中ヒープ確保ゼロ、`SynthSource` 共通トレイト経由で `AudioOutputStream` と `.wav` 書き出しへ直結）。
+- **ゲーム非依存の汎用パラメトリック SE パッチ生成器**
+  - 音響信号アルケタイプ 8 種（`Blip`, `Chime`, `SweepUp`, `SweepDown`, `Laser`, `Impact`, `NoiseBurst`, `Alert`）による `SfxPatchBuilder` および決定論的シード生成・変異器 `SfxGenerator`。
+  - `render_sfx_mono` / `render_sfx_interleaved` / `AudioOutputStream::write_sfx_oneshot` / `encode_sfx_wav_*` / `write_sfx_wav_*_file` を提供。
+
+## 継承機能（v0.0.1〜v0.0.5）
+
+- **ファミコン風 4 系統ボイス ＋ 5ch `ChiptuneSynth`（v0.0.5）**
   - PAL・`dotrs-audio-core` 非依存の Stage 1 独立クレート（`#![forbid(unsafe_code)]`・OS 分岐ゼロ・並列ビルド維持）。
   - 周波数（`f32` Hz）・MIDI ノート・セント偏差・音名定数（`Note::C2`〜`Note::C7`）を `dotrs::System::MathF` で 3 環境 0 ULP 決定論変換。
   - **4 系統ボイス**：`PulseVoice`（4 種デューティ比・スイープ・エンベロープ・`RawSteps` / `PolyBlep`）、`TriangleVoice`（4-bit 32 ステップ階段波形・脱クリック位相保持消音）、`NoiseVoice`（15-bit LFSR 長短周期・NTSC 16 段周期＆Hz 指定）、`DpcmVoice`（1-bit デルタ変調再生 ＆ `encode_dpcm_1bit` 手続き波形変換）。

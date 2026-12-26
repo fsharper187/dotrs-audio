@@ -60,5 +60,10 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   - Second-order polynomial PolyBLEP antialiasing correction formula as
     published by Välimäki and Huovilainen (IEEE Signal Processing Magazine,
     2007).
+  - Digital biquad filter coefficient formulas (`LowPass`, `HighPass`,
+    `BandPass`, Direct Form II Transposed) from the publicly published Robert
+    Bristow-Johnson (RBJ) Audio EQ Cookbook.
+  - 7-stage 1/f pinking filter coefficient approximation formula published by
+    Paul Kellet (public DSP reference).
   - No GPL, LGPL, AGPL, or MPL emulator or synthesizer source code was read,
     referenced, or copied.

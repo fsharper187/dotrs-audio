@@ -17,6 +17,12 @@ impl Default for WaveformQuality {
     }
 }
 
+impl WaveformQuality {
+    /// 汎用オシレータ向けの補正なし生波形指定（`WaveformQuality::RawSteps` と同一値）です。
+    #[allow(non_upper_case_globals)]
+    pub const Raw: Self = Self::RawSteps;
+}
+
 /// ノートの自動発音ゲート長です。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GateLength {

@@ -6,11 +6,12 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, ChiptuneSynth, GateLength,
-    LinuxBackendPolicy, LinuxOutputOptions, Note, OutputTarget, Pitch, encode_synth_wav_pcm16,
+    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig, BiquadFilter,
+    ChiptuneSynth, GateLength, GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, Note,
+    OutputTarget, Pitch, SfxArchetype, SfxGenerator, encode_sfx_wav_pcm16, encode_synth_wav_pcm16,
     encode_wav_pcm16, is_alsa_output_implemented, is_native_output_implemented,
-    is_pulse_output_implemented, is_wasapi_output_implemented, write_synth_wav_f32_file,
-    write_wav_f32_file,
+    is_pulse_output_implemented, is_wasapi_output_implemented, write_sfx_wav_f32_file,
+    write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -88,6 +89,29 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             "__synth_probe__.wav",
             &mut synth,
             4,
+            &quota,
+        ));
+    }
+    let mut filter = BiquadFilter::new(BiquadConfig::low_pass(1_000.0f32, 0.7071f32), 44_100);
+    let _ = black_box(filter.process_sample(MathF::sin(0.25f32)));
+    let patch = SfxGenerator::generate(SfxArchetype::Laser, 0x1234_5678);
+    if let Ok(mut gsynth) = GeneralSynth::create(44_100, 1) {
+        let _ = black_box(gsynth.trigger_patch_oneshot(&patch));
+        let mut gframe = [0.0f32; 4];
+        let _ = black_box(gsynth.render_interleaved(&mut gframe));
+        if let Ok(mut gstream) = AudioOutputStream::create(&opts) {
+            let _ = black_box(gstream.fill_from_synth(&mut gsynth, 8));
+            let _ = black_box(gstream.write_sfx_oneshot(&patch, 16));
+            gstream.close();
+        }
+        let quota = AudioQuota::new();
+        let _ = black_box(encode_sfx_wav_pcm16(&patch, 44_100, 1, 16, &quota));
+        let _ = black_box(write_sfx_wav_f32_file(
+            "__sfx_probe__.wav",
+            &patch,
+            44_100,
+            1,
+            16,
             &quota,
         ));
     }

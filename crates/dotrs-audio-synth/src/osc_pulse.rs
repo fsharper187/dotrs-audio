@@ -51,7 +51,7 @@ impl PulseDuty {
 }
 
 /// 2 次多項式 PolyBLEP ステップ補正（公開 DSP 式）を返します。
-fn poly_blep(t: f32, dt: f32) -> f32 {
+pub(crate) fn poly_blep(t: f32, dt: f32) -> f32 {
     if dt <= 0.0f32 {
         return f32::from_bits(0);
     }

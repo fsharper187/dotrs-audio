@@ -1,7 +1,8 @@
 use dotrs::System::MathF;
 
 use crate::error::{
-    SynthError, SynthErrorKind, clamp_gain_f32, sanitize_unit_f32, validate_synth_sample_rate,
+    SynthError, SynthErrorKind, SynthSource, clamp_gain_f32, f32_to_i16_deterministic,
+    sanitize_unit_f32, validate_synth_sample_rate,
 };
 use crate::osc_dpcm::DpcmVoice;
 use crate::osc_noise::NoiseVoice;
@@ -111,24 +112,6 @@ fn mix_2a03_nonlinear(pulse_sum: f32, tri: f32, noise: f32, dpcm: f32) -> f32 {
         f32::from_bits(0)
     };
     pulse_out + tnd_out
-}
-
-fn f32_to_i16_deterministic(sample: f32) -> i16 {
-    let clean = sanitize_unit_f32(sample);
-    if clean >= 1.0f32 {
-        return i16::MAX;
-    }
-    if clean <= -1.0f32 {
-        return i16::MIN;
-    }
-    let scaled = MathF::round(clean * 32768.0f32);
-    if scaled >= 32767.0f32 {
-        i16::MAX
-    } else if scaled <= -32768.0f32 {
-        i16::MIN
-    } else {
-        scaled as i16
-    }
 }
 
 /// ファミコン風 5ch 統合チップチューン音源・ミキサです。
@@ -482,5 +465,23 @@ impl ChiptuneSynth {
             }
         }
         Ok(frames)
+    }
+}
+
+impl SynthSource for ChiptuneSynth {
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate()
+    }
+
+    fn channels(&self) -> u16 {
+        self.channels()
+    }
+
+    fn render_frames_f32(&mut self, out_interleaved: &mut [f32]) -> Result<usize, SynthError> {
+        ChiptuneSynth::render_frames_f32(self, out_interleaved)
+    }
+
+    fn render_frames_i16(&mut self, out_interleaved: &mut [i16]) -> Result<usize, SynthError> {
+        ChiptuneSynth::render_frames_i16(self, out_interleaved)
     }
 }

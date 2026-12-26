@@ -10,6 +10,8 @@ mod test_options;
 mod test_pulse;
 mod test_ring;
 mod test_safety_stream;
+mod test_sfx_general;
+mod test_synth_dsp;
 mod test_synth_stream;
 mod test_synth_voices;
 mod test_wasapi;
@@ -209,6 +211,48 @@ fn suite_main() -> i32 {
     run_case(
         "シンセ波形 WAV 一発書き出し・クォータ事前拒否・一時領域削除",
         test_synth_stream::test_synth_wav_export_and_quota,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "汎用オシレータ 6 種波形・PolyBLEP・決定論ノイズ・1/f スペクトル",
+        test_synth_dsp::test_oscillator_six_waveforms,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "ADSR エンベロープ全遷移・0 秒ステージ・早期 note_off・自動保持",
+        test_synth_dsp::test_adsr_envelope_transitions,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "LFO 遅延/フェードイン・ピッチベンド・ビブラート/トレモロ/PWM",
+        test_synth_dsp::test_lfo_and_pitch_bend,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Biquad フィルタ周波数応答 (LP/HP/BP)・Bypass・極限値安定性",
+        test_synth_dsp::test_biquad_response_and_stability,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "汎用パラメトリック SE 8 種・決定論シード生成/変異・上限安全弁",
+        test_sfx_general::test_sfx_archetypes_and_generator,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "GeneralSynth ストリーム直結・SE WAV 書き出し・一時領域削除",
+        test_sfx_general::test_general_synth_stream_and_wav,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "汎用シンセ複合レンダリング 3 環境 0 ULP ダイジェスト一致",
+        test_sfx_general::test_general_synth_zero_ulp_digest,
         &mut passed,
         &mut failed,
     );

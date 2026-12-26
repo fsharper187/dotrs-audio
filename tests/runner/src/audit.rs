@@ -11,6 +11,14 @@ const BANNED_WORD_ASCII: &[u8] = &[0x6f, 0x72, 0x61, 0x63, 0x6c, 0x65];
 const BANNED_WORD_KATA: &[u8] = &[
     0xe3, 0x82, 0xaa, 0xe3, 0x83, 0xa9, 0xe3, 0x82, 0xaf, 0xe3, 0x83, 0xab,
 ];
+const GAME_WORD_1_ASCII: &[u8] = &[0x74, 0x65, 0x74, 0x72, 0x69, 0x73];
+const GAME_WORD_1_KATA: &[u8] = &[
+    0xe3, 0x83, 0x86, 0xe3, 0x83, 0x88, 0xe3, 0x83, 0xaa, 0xe3, 0x82, 0xb9,
+];
+const GAME_WORD_2_ASCII: &[u8] = &[0x73, 0x6e, 0x61, 0x6b, 0x65];
+const GAME_WORD_2_KATA: &[u8] = &[
+    0xe3, 0x82, 0xb9, 0xe3, 0x83, 0x8d, 0xe3, 0x83, 0xbc, 0xe3, 0x82, 0xaf,
+];
 
 const PAT_UNWRAP: &[u8] = &[0x75, 0x6e, 0x77, 0x72, 0x61, 0x70, 0x28];
 const PAT_EXPECT: &[u8] = &[0x65, 0x78, 0x70, 0x65, 0x63, 0x74, 0x28];
@@ -126,6 +134,35 @@ fn contains_word_bytes(haystack: &[u8], word: &[u8]) -> bool {
     while i <= limit {
         let end = i.saturating_add(word.len());
         if haystack.get(i..end) == Some(word) {
+            let prev_ok = i == 0
+                || haystack
+                    .get(i.saturating_sub(1))
+                    .map(|&b| !is_ident_byte(b))
+                    .unwrap_or(true);
+            let next_ok = haystack
+                .get(end)
+                .map(|&b| !is_ident_byte(b))
+                .unwrap_or(true);
+            if prev_ok && next_ok {
+                return true;
+            }
+        }
+        i = i.saturating_add(1);
+    }
+    false
+}
+
+fn contains_word_ascii_ci(haystack: &[u8], word: &[u8]) -> bool {
+    if word.is_empty() || word.len() > haystack.len() {
+        return false;
+    }
+    let limit = haystack.len().saturating_sub(word.len());
+    let mut i = 0usize;
+    while i <= limit {
+        let end = i.saturating_add(word.len());
+        if let Some(sub) = haystack.get(i..end)
+            && sub.eq_ignore_ascii_case(word)
+        {
             let prev_ok = i == 0
                 || haystack
                     .get(i.saturating_sub(1))
@@ -352,6 +389,13 @@ pub fn run_source_quality_audit(repo_root: &PathBuf) -> Result<SourceAuditSummar
 
         if contains_ascii_ci(&raw, BANNED_WORD_ASCII) || contains_bytes(&raw, BANNED_WORD_KATA) {
             violations.push(format!("{rel}: 禁止語が検出されました"));
+        }
+        if contains_ascii_ci(&raw, GAME_WORD_1_ASCII)
+            || contains_bytes(&raw, GAME_WORD_1_KATA)
+            || contains_word_ascii_ci(&raw, GAME_WORD_2_ASCII)
+            || contains_bytes(&raw, GAME_WORD_2_KATA)
+        {
+            violations.push(format!("{rel}: 特定ゲーム固有語が検出されました"));
         }
         if contains_ascii_ci(&raw, PAT_WIN_USERS) || contains_ascii_ci(&raw, PAT_WSL_USERS) {
             violations.push(format!("{rel}: 個人ローカルパスが検出されました"));

@@ -108,6 +108,46 @@ pub(crate) const fn sanitize_unit_f32(sample: f32) -> f32 {
     }
 }
 
+/// サブノーマル値（`abs < 1.0e-20`）と非有限値を厳密な `+0.0` へ正規化します。
+pub(crate) fn flush_subnormal_f32(v: f32) -> f32 {
+    if !v.is_finite() || dotrs::System::MathF::abs(v) < 1.0e-20f32 {
+        f32::from_bits(0)
+    } else {
+        v
+    }
+}
+
+/// `[-1.0, 1.0]` の `f32` サンプルを決定論的に 16-bit 符号付き整数へ量子化します。
+pub(crate) fn f32_to_i16_deterministic(sample: f32) -> i16 {
+    let clean = sanitize_unit_f32(sample);
+    if clean >= 1.0f32 {
+        return i16::MAX;
+    }
+    if clean <= -1.0f32 {
+        return i16::MIN;
+    }
+    let scaled = dotrs::System::MathF::round(clean * 32768.0f32);
+    if scaled >= 32767.0f32 {
+        i16::MAX
+    } else if scaled <= -32768.0f32 {
+        i16::MIN
+    } else {
+        scaled as i16
+    }
+}
+
+/// ストリーム供給および WAV 書き出しへ直結可能なシンセ音源トレイトです。
+pub trait SynthSource {
+    /// 出力サンプルレート（Hz）を返します。
+    fn sample_rate(&self) -> u32;
+    /// 出力チャンネル数（`1` または `2`）を返します。
+    fn channels(&self) -> u16;
+    /// ヒープ確保ゼロでインターリーブ `f32` フレームをレンダリングします。
+    fn render_frames_f32(&mut self, out_interleaved: &mut [f32]) -> Result<usize, SynthError>;
+    /// ヒープ確保ゼロでインターリーブ `i16` フレームをレンダリングします。
+    fn render_frames_i16(&mut self, out_interleaved: &mut [i16]) -> Result<usize, SynthError>;
+}
+
 /// `[0.0, 1.0]` へのクランプ（`NaN`/`Inf` は `0.0`）を行います。
 pub(crate) const fn clamp_gain_f32(value: f32) -> f32 {
     if !value.is_finite() || value <= 0.0 {

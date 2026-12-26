@@ -13,7 +13,7 @@ use dotrs_audio_pal::{
     PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalSink, PalSourceFactory,
     PalStreamFormat,
 };
-use dotrs_audio_synth::ChiptuneSynth;
+use dotrs_audio_synth::{SynthPatch, SynthSource, SynthVoice};
 
 use crate::synth_bridge::map_synth_error;
 
@@ -427,10 +427,18 @@ impl AudioOutputStream {
         Ok(self.ring.write_frames_i16(interleaved))
     }
 
-    /// `ChiptuneSynth` から空き容量の範囲内で最大 `max_frames` をヒープ確保ゼロで直送します。
+    /// 任意の `SynthSource` から空き容量の範囲内で最大 `max_frames` をヒープ確保ゼロで直送します。
     pub fn render_synth_frames(
         &mut self,
-        synth: &mut ChiptuneSynth,
+        synth: &mut impl SynthSource,
+        max_frames: usize,
+    ) -> Result<usize, AudioError> {
+        self.render_synth_frames_dyn(synth, max_frames)
+    }
+
+    fn render_synth_frames_dyn(
+        &mut self,
+        synth: &mut dyn SynthSource,
         max_frames: usize,
     ) -> Result<usize, AudioError> {
         self.ensure_writable()?;
@@ -473,10 +481,18 @@ impl AudioOutputStream {
         Ok(total_written)
     }
 
-    /// 現在の滞留フレーム数が目標値に満たない場合、不足分を `ChiptuneSynth` から自動補充します。
+    /// 現在の滞留フレーム数が目標値に満たない場合、不足分を `SynthSource` から自動補充します。
     pub fn fill_from_synth(
         &mut self,
-        synth: &mut ChiptuneSynth,
+        synth: &mut impl SynthSource,
+        target_buffered_frames: usize,
+    ) -> Result<usize, AudioError> {
+        self.fill_from_synth_dyn(synth, target_buffered_frames)
+    }
+
+    fn fill_from_synth_dyn(
+        &mut self,
+        synth: &mut dyn SynthSource,
         target_buffered_frames: usize,
     ) -> Result<usize, AudioError> {
         self.ensure_writable()?;
@@ -491,7 +507,77 @@ impl AudioOutputStream {
             return Ok(0);
         }
         let deficit = target_buffered_frames.saturating_sub(buffered);
-        self.render_synth_frames(synth, deficit)
+        self.render_synth_frames_dyn(synth, deficit)
+    }
+
+    /// ワンショット SE パッチをヒープ確保ゼロでリングバッファへ直接書き込みます。
+    pub fn write_sfx_oneshot(
+        &mut self,
+        patch: &SynthPatch,
+        max_frames: usize,
+    ) -> Result<usize, AudioError> {
+        self.ensure_writable()?;
+        let app_ch = self.app_format.channels();
+        let ch = app_ch as usize;
+        if ch == 0 || max_frames == 0 {
+            return Ok(0);
+        }
+        let max_batch_frames = SYNTH_STACK_SAMPLES / ch;
+        if max_batch_frames == 0 {
+            return Err(AudioError::from_kind(AudioErrorKind::InvalidChannelCount));
+        }
+
+        let mut voice = SynthVoice::new(self.app_format.sample_rate());
+        voice.trigger_oneshot(patch);
+        let force_release_at = if patch.adsr().sustain_hold_secs().is_none() {
+            Some(max_frames.saturating_mul(3) / 4)
+        } else {
+            None
+        };
+
+        let mut remaining = self.available_write_frames().min(max_frames);
+        let mut stack_buf = [0.0f32; SYNTH_STACK_SAMPLES];
+        let mut total_written = 0usize;
+        let mut frame_pos = 0usize;
+        let mut released = false;
+
+        while remaining > 0 && voice.is_active() {
+            let batch_frames = remaining.min(max_batch_frames);
+            let batch_samples = batch_frames.saturating_mul(ch);
+            let Some(slice) = stack_buf.chunks_mut(batch_samples).next() else {
+                return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+            };
+            let mut produced = 0usize;
+            for frame in slice.chunks_exact_mut(ch) {
+                if !released
+                    && let Some(trigger_at) = force_release_at
+                    && frame_pos >= trigger_at
+                {
+                    voice.note_off();
+                    released = true;
+                }
+                let s = voice.next_sample();
+                for dst in frame.iter_mut() {
+                    *dst = s;
+                }
+                frame_pos = frame_pos.saturating_add(1);
+                produced = produced.saturating_add(1);
+                if !voice.is_active() {
+                    break;
+                }
+            }
+            let produced_samples = produced.saturating_mul(ch);
+            let Some(valid_slice) = slice.get(..produced_samples) else {
+                return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+            };
+            let written = self.ring.write_frames_f32(valid_slice);
+            total_written = total_written.saturating_add(written);
+            if written < produced {
+                break;
+            }
+            remaining = remaining.saturating_sub(produced);
+        }
+        Ok(total_written)
     }
 
     /// デバイス側指定フレーム数を安全弁 1〜3 を通して PAL シンクへ送出します。
