@@ -27,3 +27,12 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `IMMDevice`, `IAudioClient`, and `IAudioRenderClient`, plus
   `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` (18-byte base and 40-byte extensible
   layouts, `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).
+- **PulseAudio Native Protocol (v16) Public Wire Format & Linux `AF_UNIX` ABI**:
+  Clean-room implementation of the 20-byte big-endian `pstream` frame header,
+  `tagstruct` field tags, inline PCM sample encodings (`S16LE`, `S24LE`, `S32LE`,
+  `FLOAT32LE`), and control opcodes (`OpAuth`, `OpSetClientName`,
+  `OpGetServerInfo`, `OpCreatePlaybackStream`, `OpDeletePlaybackStream`,
+  `OpCorkPlaybackStream`, `OpRequest`, `OpPlaybackStreamKilled`) over Linux
+  `AF_UNIX` sockets with `MSG_NOSIGNAL` and `SCM_CREDENTIALS`. No LGPL-licensed
+  `libpulse` source code or `/usr/include/pulse/*` headers were read,
+  referenced, or linked.

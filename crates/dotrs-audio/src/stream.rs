@@ -241,14 +241,13 @@ impl AudioOutputStream {
                     )
                 }
                 OutputTarget::Hardware => {
-                    let effective_drive = options.effective_windows_drive_mode();
-                    let _linux_drive = options.effective_linux_drive_mode();
                     let _win_backend = options.windows().backend();
                     let hw_cfg = PalHardwareConfig::new(
                         initial_pal_fmt,
                         ring.capacity_frames(),
-                        to_pal_drive_mode(effective_drive),
+                        to_pal_drive_mode(options.effective_windows_drive_mode()),
                         to_pal_share_mode(options.windows().share_mode()),
+                        to_pal_drive_mode(options.effective_linux_drive_mode()),
                         to_pal_linux_policy(options.linux().backend()),
                     )
                     .with_quota_limits(quota.max_sample_rate(), quota.max_channels());

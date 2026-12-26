@@ -6,6 +6,7 @@
 extern crate alloc;
 
 mod test_options;
+mod test_pulse;
 mod test_ring;
 mod test_safety_stream;
 mod test_wasapi;
@@ -121,6 +122,30 @@ fn suite_main() -> i32 {
     run_case(
         "WASAPI Polling 駆動（OS 個別上書き）と切断時退避（ReturnError/FallbackToNull）",
         test_wasapi::test_wasapi_polling_and_disconnect_fallback,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "PAL バックエンド照会 API・他 OS 固有オプション併記無害性",
+        test_pulse::test_backend_flags_and_cross_os_options,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux Pulse AlsaOnly 未実装明示エラー・FallbackToNull 退避",
+        test_pulse::test_alsa_only_unimplemented_and_fallback,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux Pulse EventAsync 実機駆動・自動適合・Cork 一時停止/再開",
+        test_pulse::test_pulse_event_async_and_pause_resume,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux Pulse Polling（個別上書き）・AlsaThenPulse・切断退避",
+        test_pulse::test_pulse_polling_alsa_fallback_and_disconnect,
         &mut passed,
         &mut failed,
     );

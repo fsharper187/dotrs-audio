@@ -274,7 +274,7 @@ fn open_wasapi_session(
         effective_period,
     );
 
-    let (stream_flags, buffer_event) = match config.drive_mode() {
+    let (stream_flags, buffer_event) = match config.windows_drive_mode() {
         PalDriveMode::EventAsync => (
             AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
             Some(HandleGuard::create_event(false)?),

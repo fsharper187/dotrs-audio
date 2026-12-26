@@ -289,6 +289,23 @@ fn check_forbidden_libs(label: &str, libs: &[String], is_windows: bool) -> Resul
         Console::write_line(&format!(
             "[{label}] [PASS] Windows DLL 最小リンク監査: KERNEL32.dll / ole32.dll のみ"
         ));
+    } else {
+        let mut unexpected: Vec<String> = Vec::new();
+        for lib in libs {
+            let is_libc = lib == "libc.so.6" || lib.starts_with("libc.musl-");
+            if !is_libc {
+                unexpected.push(lib.clone());
+            }
+        }
+        if !unexpected.is_empty() {
+            return Err(format!(
+                "[{label}] 許可外 Linux NEEDED ライブラリが検出されました: {}",
+                unexpected.join(", ")
+            ));
+        }
+        Console::write_line(&format!(
+            "[{label}] [PASS] Linux NEEDED 最小リンク監査: 標準 libc のみ"
+        ));
     }
     Console::write_line(&format!(
         "[{label}] [PASS] 禁止 8 ライブラリ非リンク監査: 0 件"

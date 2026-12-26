@@ -1,14 +1,24 @@
-# dotrs-audio (v0.0.2)
+# dotrs-audio (v0.0.3)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.2）
+## 主な特徴（v0.0.3）
 
+- **Linux PulseAudio UNIX ソケット直結再生バックエンド（`-lpulse` 非リンク・PipeWire / PulseAudio / WSLg 対応）**
+  - `libpulse` / `libasound` を一切リンクせず、`AF_UNIX` ドメインソケット上のネイティブバイナリプロトコル（v16・SHM/memfd 無効）で直接通信。glibc では `libc.so.6` のみ、musl では `libc.musl-x86_64.so.1` のみを維持。
+  - `$PULSE_SERVER`（`{machine-id}` / `unix:` / 絶対パス、TCP 拒否）および既定探索順（`$XDG_RUNTIME_DIR/pulse/native` → `/run/user/<euid>/pulse/native` → `/mnt/wslg/PulseServer` → `/run/pulse/native` → `/var/run/pulse/native`）で自動検出。
+  - `MSG_NOSIGNAL` による `SIGPIPE` 抑止、`SCM_CREDENTIALS` 同梱初回認証、Cookie 探索（不在時はゼロ埋め 256 バイト）。
+  - `DriveMode::EventAsync`（`poll` イベント駆動）と `DriveMode::Polling`（周期ポーリング＋`eventfd` 即時制御起床）、`OpCorkPlaybackStream` 連動の `pause()` / `resume()`、切断時安全退避（`ReturnError` / `FallbackToNull`）に対応。
+  - `LinuxBackendPolicy`：`PulseSocketOnly` / `PulseThenAlsa` / `AlsaThenPulse` で PulseAudio 再生に対応、`AlsaOnly` は v0.0.3 では未実装のため `BackendUnavailable`（または `FallbackToNull` 退避）を返却。
 - **Windows WASAPI 共有モード再生バックエンド（`ole32.dll` 最小 COM 直結）**
   - `CoInitializeEx` から全 COM 生成・レンダーループ・`Stop()`・`Release()`・`CoUninitialize()` までを専用ワーカースレッド内へ完全隔離し、呼び出し元スレッドの COM アパートメントを汚染しません。
   - `DriveMode::EventAsync`（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` ＋ `WaitForMultipleObjects`）と `DriveMode::Polling`（`WaitForSingleObject` 周期待機＋即時制御応答）の両駆動モードに対応。
   - `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE`（18 バイト／40 バイト非アライン安全解析）から OS ミキサー要求形式（32-bit IEEE Float / 16-bit LPCM / 24-bit Packed LPCM / 32-bit LPCM）を自動判別・変換。
-  - `is_native_output_implemented()` により、アプリ側が OS 条件分岐を書かずにネイティブバックエンド実装有無を照会可能（v0.0.2 では Windows が `true`、Linux はスタブのため `false`）。
+- **バックエンド実装照会 `const fn` 群（OS 条件分岐ゼロで照会可能）**
+  - `is_native_output_implemented()`：Windows / Linux で `true`
+  - `is_wasapi_output_implemented()`：Windows で `true`
+  - `is_pulse_output_implemented()`：Linux で `true`
+  - `is_alsa_output_implemented()`：v0.0.3 では全環境 `false`
 - **Thick Safe Core / Thin PAL アーキテクチャ**
   - OS 依存コードおよび `#[cfg(windows)]` / `#[cfg(target_os = "linux")]` は `crates/dotrs-audio-pal` 1 クレートのみに隔離。
   - `crates/dotrs-audio-core`、`crates/dotrs-audio`、`tests/link-probe`、`tests/suite`、`tests/runner` の全クレートで `#![forbid(unsafe_code)]`・OS 条件分岐ゼロ・完全 Panic-Free・直接添字ゼロを徹底。
@@ -64,7 +74,7 @@ pub fn render_demo() -> Result<alloc::vec::Vec<u8>, AudioError> {
 
 ## 検証・監査コマンド
 
-Windows MSVC・WSL `dotrs-debian`（glibc）・WSL `dotrs-alpine`（musl）の全 3 環境で、3 フェーズ秒数計測・禁止 8 ライブラリ非リンク機械監査（Windows は `KERNEL32.dll` / `ole32.dll` のみ許可）・ソースコード機械品質監査を一括実行します。
+Windows MSVC・WSL `dotrs-debian`（glibc）・WSL `dotrs-alpine`（musl）の全 3 環境で、3 フェーズ秒数計測・禁止 8 ライブラリ非リンク機械監査（Windows は `KERNEL32.dll` / `ole32.dll` のみ、Debian は `libc.so.6` のみ、Alpine は `libc.musl-x86_64.so.1` のみ許可）・ソースコード機械品質監査を一括実行します。
 
 ```sh
 cargo test-all

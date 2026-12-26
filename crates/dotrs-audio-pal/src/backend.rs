@@ -6,8 +6,37 @@ use crate::linux;
 #[cfg(windows)]
 use crate::windows;
 
+/// 現在のターゲット OS で Linux ALSA 出力バックエンドが実装済みかどうかを返します。
+pub const fn is_alsa_output_implemented() -> bool {
+    false
+}
+
 /// 現在のターゲット OS でネイティブ出力バックエンドが実装済みかどうかを返します。
 pub const fn is_native_output_implemented() -> bool {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        true
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        false
+    }
+}
+
+/// 現在のターゲット OS で Linux PulseAudio UNIX ソケット出力バックエンドが実装済みかどうかを返します。
+pub const fn is_pulse_output_implemented() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        true
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// 現在のターゲット OS で Windows WASAPI 出力バックエンドが実装済みかどうかを返します。
+pub const fn is_wasapi_output_implemented() -> bool {
     #[cfg(windows)]
     {
         true
@@ -111,9 +140,10 @@ const DEFAULT_MAX_CHANNELS: u16 = 8;
 pub struct PalHardwareConfig {
     format: PalStreamFormat,
     buffer_frames: usize,
-    drive_mode: PalDriveMode,
-    share_mode: PalShareMode,
-    linux_policy: PalLinuxBackendPolicy,
+    windows_drive_mode: PalDriveMode,
+    windows_share_mode: PalShareMode,
+    linux_drive_mode: PalDriveMode,
+    linux_backend_policy: PalLinuxBackendPolicy,
     max_sample_rate: u32,
     max_channels: u16,
 }
@@ -123,16 +153,18 @@ impl PalHardwareConfig {
     pub const fn new(
         format: PalStreamFormat,
         buffer_frames: usize,
-        drive_mode: PalDriveMode,
-        share_mode: PalShareMode,
-        linux_policy: PalLinuxBackendPolicy,
+        windows_drive_mode: PalDriveMode,
+        windows_share_mode: PalShareMode,
+        linux_drive_mode: PalDriveMode,
+        linux_backend_policy: PalLinuxBackendPolicy,
     ) -> Self {
         Self {
             format,
             buffer_frames,
-            drive_mode,
-            share_mode,
-            linux_policy,
+            windows_drive_mode,
+            windows_share_mode,
+            linux_drive_mode,
+            linux_backend_policy,
             max_sample_rate: DEFAULT_MAX_SAMPLE_RATE,
             max_channels: DEFAULT_MAX_CHANNELS,
         }
@@ -155,19 +187,24 @@ impl PalHardwareConfig {
         self.buffer_frames
     }
 
-    /// 駆動方式を返します。
-    pub const fn drive_mode(&self) -> PalDriveMode {
-        self.drive_mode
+    /// Windows 向け駆動方式を返します。
+    pub const fn windows_drive_mode(&self) -> PalDriveMode {
+        self.windows_drive_mode
     }
 
-    /// 共有・排他モードを返します。
-    pub const fn share_mode(&self) -> PalShareMode {
-        self.share_mode
+    /// Windows 向け共有・排他モードを返します。
+    pub const fn windows_share_mode(&self) -> PalShareMode {
+        self.windows_share_mode
+    }
+
+    /// Linux 向け駆動方式を返します。
+    pub const fn linux_drive_mode(&self) -> PalDriveMode {
+        self.linux_drive_mode
     }
 
     /// Linux バックエンド方針を返します。
-    pub const fn linux_policy(&self) -> PalLinuxBackendPolicy {
-        self.linux_policy
+    pub const fn linux_backend_policy(&self) -> PalLinuxBackendPolicy {
+        self.linux_backend_policy
     }
 
     /// デバイス側サンプルレート上限（Hz）を返します。

@@ -103,7 +103,7 @@ pub fn open_hardware_sink_with_source(
     if fmt.sample_rate() == 0 || fmt.channels() == 0 || config.buffer_frames() == 0 {
         return Err(PalError::InvalidConfig);
     }
-    if config.share_mode() == PalShareMode::Exclusive {
+    if config.windows_share_mode() == PalShareMode::Exclusive {
         return Err(PalError::UnsupportedFormat);
     }
 

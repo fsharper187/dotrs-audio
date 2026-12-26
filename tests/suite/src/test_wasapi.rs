@@ -6,6 +6,7 @@ use dotrs::System::Threading::sleep_ms;
 use dotrs_audio::{
     AudioErrorKind, AudioOutputOptions, AudioOutputStream, DeviceFallbackPolicy, DriveMode,
     OutputTarget, ShareMode, StreamState, WindowsOutputOptions, is_native_output_implemented,
+    is_wasapi_output_implemented,
 };
 
 const SILENCE_FRAMES: usize = 4_410;
@@ -48,6 +49,13 @@ pub fn test_native_flag_and_exclusive_rejection() -> Result<(), String> {
         return Ok(());
     }
 
+    if !is_wasapi_output_implemented() {
+        Console::write_line(
+            "INFO: Windows WASAPI 対象外環境のため ShareMode::Exclusive 拒否検証をスキップ",
+        );
+        return Ok(());
+    }
+
     let exclusive_err = AudioOutputOptions::new()
         .with_target(OutputTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError)
@@ -79,8 +87,8 @@ pub fn test_native_flag_and_exclusive_rejection() -> Result<(), String> {
 }
 
 pub fn test_wasapi_event_async_and_pause_resume() -> Result<(), String> {
-    if !is_native_output_implemented() {
-        Console::write_line("INFO: ネイティブ出力未実装環境のため EventAsync 実機検証をスキップ");
+    if !is_wasapi_output_implemented() {
+        Console::write_line("INFO: WASAPI 対象外環境のため EventAsync 実機検証をスキップ");
         return Ok(());
     }
 
@@ -191,8 +199,8 @@ pub fn test_wasapi_event_async_and_pause_resume() -> Result<(), String> {
 }
 
 pub fn test_wasapi_polling_and_disconnect_fallback() -> Result<(), String> {
-    if !is_native_output_implemented() {
-        Console::write_line("INFO: ネイティブ出力未実装環境のため Polling 実機検証をスキップ");
+    if !is_wasapi_output_implemented() {
+        Console::write_line("INFO: WASAPI 対象外環境のため Polling 実機検証をスキップ");
         return Ok(());
     }
 

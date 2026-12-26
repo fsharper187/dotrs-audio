@@ -7,7 +7,8 @@ use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
     AudioOutputOptions, AudioOutputStream, AudioQuota, OutputTarget, encode_wav_pcm16,
-    is_native_output_implemented, write_wav_f32_file,
+    is_alsa_output_implemented, is_native_output_implemented, is_pulse_output_implemented,
+    is_wasapi_output_implemented, write_wav_f32_file,
 };
 
 #[used]
@@ -36,7 +37,10 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             &quota,
         ));
     }
+    let _ = black_box(is_alsa_output_implemented());
     let _ = black_box(is_native_output_implemented());
+    let _ = black_box(is_pulse_output_implemented());
+    let _ = black_box(is_wasapi_output_implemented());
     let hw_opts = black_box(
         AudioOutputOptions::new()
             .with_sample_rate(44_100)

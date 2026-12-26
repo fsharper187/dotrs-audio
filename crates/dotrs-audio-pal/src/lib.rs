@@ -7,7 +7,8 @@ pub use backend::dotrs_audio_cdylib_probe_anchor;
 pub use backend::{
     MemoryPalSink, NullPalSink, PalBackendStatus, PalDriveMode, PalError, PalFrameSource,
     PalHardwareConfig, PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalSink,
-    PalSourceFactory, PalStreamFormat, PalTarget, is_native_output_implemented,
+    PalSourceFactory, PalStreamFormat, PalTarget, is_alsa_output_implemented,
+    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
 };
 
 pub mod backend;
@@ -16,6 +17,14 @@ pub mod linux;
 #[cfg(windows)]
 pub mod windows;
 
+#[cfg(target_os = "linux")]
+mod linux_pulse_codec;
+#[cfg(target_os = "linux")]
+mod linux_pulse_proto;
+#[cfg(target_os = "linux")]
+mod linux_pulse_worker;
+#[cfg(target_os = "linux")]
+mod linux_sys;
 #[cfg(windows)]
 mod windows_com;
 #[cfg(windows)]
