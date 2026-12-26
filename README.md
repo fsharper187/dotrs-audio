@@ -1,8 +1,18 @@
-# dotrs-audio (v0.0.6)
+# dotrs-audio (v0.0.7)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.6）
+## 主な特徴（v0.0.7）
+
+- **高水準リアルタイムゲームミキサー `AudioMixer`（`dotrs_audio::mixer`）**
+  - **4 バス構成**（`MixerBus::{Master, Bgm, Sfx, Ui}`）によるバス別ゲイン・パン（`dotrs::System::MathF` による 3 環境 0 ULP 定電力パン／線形パン）・ミュート・ピッチ倍率制御、およびクリックノイズを防ぐフレーム単位の線形スムージング。
+  - **ボイスプール管理 ＆ シームレスループ PCM クリップ**：`SynthPatch` / `SfxArchetype` 用シンセボイスプールと `PcmClip`（Q32.32 固定小数点ピッチ可変補間・`OneShot` / `LoopAll` / `LoopRange` サンプル精度シームレスループ）用クリップボイスプール、世代番号付き `VoiceHandle`、優先度保護付き `VoiceStealPolicy::{StealOldest, StealQuietest, RejectNew}`。
+  - **統合 BGM スロット ＆ `ChiptuneChannelMask` 非破壊ダッキング**：`ChiptuneSynth` の位相・エンベロープ進行を止めずに出力のみ一時ミュートし、効果音終了時に位相ズレゼロで自動復帰。任意フレーム数での分割描画 0 ULP 不変性を保証。
+  - **Lock-Free SPSC コマンドチャネル（`MixerCommandQueue` / `MixerCommandSender`）**：`#![forbid(unsafe_code)]`・Mutex ゼロ・送受信時ヒープ確保ゼロの固定長 `AtomicU64` パケット SPSC リングバッファ。
+  - **マスターバス保護**：ステレオリンク包絡線ピークリミッタ（`MasterLimiter`）、ソフトクリッパ（`SoftClipMode::{Bypass, PolynomialCubic, Tanh}`）、および安全弁 3 サニタイズ。
+  - **`AudioOutputStream` 直結供給 ＆ `.wav` 書き出し**：`render_frames_to_stream`, `fill_stream`, `fill_stream_up_to`, `encode_mixer_wav_*`, `write_mixer_wav_*_file`。
+
+## 継承機能（v0.0.1〜v0.0.6）
 
 - **汎用シンセサイザ DSP 基盤（`dotrs-audio-synth` 拡張）**
   - `dotrs::System::MathF`（3 環境 0 ULP 決定論演算）を用いた **6 種汎用オシレータ波形**（`Sine`・`Saw`・連続可変デューティ `VariablePulse`・連続三角波 `Triangle`・決定論 `WhiteNoise`・Paul Kellet 7 段 1/f `PinkNoise`、`PolyBlep` / `Raw` 切替対応）。

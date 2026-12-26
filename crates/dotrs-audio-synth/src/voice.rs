@@ -14,6 +14,8 @@ use crate::pitch::midi_to_hz;
 
 const CONTROL_RATE_INTERVAL: u32 = 16;
 const MAX_PITCH_BEND_SEMITONES: f32 = 48.0f32;
+const MIN_VOICE_PITCH_SCALE: f32 = 0.03125f32;
+const MAX_VOICE_PITCH_SCALE: f32 = 16.0f32;
 const DEFAULT_VOICE_HEADROOM: f32 = 0.5f32;
 
 /// `GeneralSynth` の既定同時発音ボイス数です。
@@ -63,6 +65,7 @@ pub struct SynthVoice {
     current_freq_hz: f32,
     velocity: f32,
     pitch_bend_semitones: f32,
+    pitch_scale: f32,
     elapsed_samples: u64,
     filter_sweep_samples: u64,
     control_countdown: u32,
@@ -89,6 +92,7 @@ impl SynthVoice {
             current_freq_hz: patch.base_freq_hz(),
             velocity: 1.0f32,
             pitch_bend_semitones: f32::from_bits(0),
+            pitch_scale: 1.0f32,
             elapsed_samples: 0,
             filter_sweep_samples: 0,
             control_countdown: 0,
@@ -181,7 +185,22 @@ impl SynthVoice {
     pub fn trigger_oneshot(&mut self, patch: &SynthPatch) {
         self.configure_patch(patch);
         self.pitch_bend_semitones = f32::from_bits(0);
+        self.pitch_scale = 1.0f32;
         self.trigger_hz(patch.base_freq_hz(), 1.0f32);
+    }
+
+    /// 再生ピッチ倍率（`[0.03125, 16.0]` クランプ、非有限値は `1.0`）を設定します。
+    pub fn set_pitch_scale(&mut self, scale: f32) {
+        self.pitch_scale = if scale.is_finite() && scale > 0.0f32 {
+            MathF::clamp(scale, MIN_VOICE_PITCH_SCALE, MAX_VOICE_PITCH_SCALE)
+        } else {
+            1.0f32
+        };
+    }
+
+    /// 現在の再生ピッチ倍率を返します。
+    pub const fn pitch_scale(&self) -> f32 {
+        self.pitch_scale
     }
 
     /// リアルタイムピッチベンド（半音、`[-48.0, 48.0]` クランプ）を設定します。
@@ -233,6 +252,7 @@ impl SynthVoice {
         self.pwm_lfo.reset();
         self.filter_lfo.reset();
         self.filter.reset_state();
+        self.pitch_scale = 1.0f32;
         self.elapsed_samples = 0;
         self.control_countdown = 0;
         self.current_freq_hz = self.base_freq_hz;
@@ -241,6 +261,16 @@ impl SynthVoice {
     /// 現在発音中（ADSR が `Idle` 以外）かどうかを返します。
     pub const fn is_active(&self) -> bool {
         self.adsr.is_active()
+    }
+
+    /// 現在の ADSR エンベロープレベル（`[0.0, 1.0]`）を返します。
+    pub const fn current_envelope_level(&self) -> f32 {
+        self.adsr.current_level()
+    }
+
+    /// 発音開始からの経過サンプル数を返します。
+    pub const fn elapsed_samples(&self) -> u64 {
+        self.elapsed_samples
     }
 
     /// 変調反映後の現在の実効発振周波数（Hz）を返します。
@@ -294,7 +324,12 @@ impl SynthVoice {
         let total_semi = pitch_env_semi
             + self.pitch_bend_semitones
             + vib_raw * modulation.vibrato_depth_semitones();
-        let eff_freq = self.base_freq_hz * semitones_to_freq_ratio(total_semi);
+        let base_eff = self.base_freq_hz * semitones_to_freq_ratio(total_semi);
+        let eff_freq = if self.pitch_scale == 1.0f32 {
+            base_eff
+        } else {
+            base_eff * self.pitch_scale
+        };
         self.osc.set_frequency_hz(eff_freq);
         self.current_freq_hz = self.osc.frequency_hz();
 

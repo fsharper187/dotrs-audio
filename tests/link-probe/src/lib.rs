@@ -6,12 +6,13 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig, BiquadFilter,
-    ChiptuneSynth, GateLength, GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, Note,
-    OutputTarget, Pitch, SfxArchetype, SfxGenerator, encode_sfx_wav_pcm16, encode_synth_wav_pcm16,
-    encode_wav_pcm16, is_alsa_output_implemented, is_native_output_implemented,
-    is_pulse_output_implemented, is_wasapi_output_implemented, write_sfx_wav_f32_file,
-    write_synth_wav_f32_file, write_wav_f32_file,
+    ActiveBackend, AudioMixer, AudioMixerOptions, AudioOutputOptions, AudioOutputStream,
+    AudioQuota, BiquadConfig, BiquadFilter, ChiptuneChannelMask, ChiptuneSynth, GateLength,
+    GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, MixerBus, Note, OutputTarget, PcmClip,
+    Pitch, SfxArchetype, SfxGenerator, SoftClipMode, VoicePlayParams, encode_mixer_wav_pcm16,
+    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16, is_alsa_output_implemented,
+    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
+    write_mixer_wav_f32_file, write_sfx_wav_f32_file, write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -112,6 +113,33 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             44_100,
             1,
             16,
+            &quota,
+        ));
+    }
+    let mix_opts = AudioMixerOptions::new()
+        .with_sample_rate(48_000)
+        .with_channels(2)
+        .with_max_synth_voices(4)
+        .with_max_clip_voices(4)
+        .with_soft_clip_mode(SoftClipMode::Tanh);
+    if let Ok((mut mixer, mut tx)) = AudioMixer::create_with_sender(&mix_opts) {
+        let quota = AudioQuota::new();
+        let samples = [0.0f32, 0.25f32, -0.25f32, 0.0f32];
+        if let Ok(clip) = PcmClip::create_from_f32(&samples, 48_000, 1, &quota)
+            && let Ok(clip_id) = mixer.register_clip(clip)
+        {
+            let params = VoicePlayParams::new()
+                .with_bus(MixerBus::Sfx)
+                .with_chiptune_duck(ChiptuneChannelMask::PULSE2);
+            let _ = black_box(tx.play_clip(clip_id, params));
+        }
+        let mut mix_buf = [0.0f32; 8];
+        let _ = black_box(mixer.render_interleaved(&mut mix_buf));
+        let _ = black_box(encode_mixer_wav_pcm16(&mut mixer, 4, &quota));
+        let _ = black_box(write_mixer_wav_f32_file(
+            "__mixer_probe__.wav",
+            &mut mixer,
+            4,
             &quota,
         ));
     }

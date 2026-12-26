@@ -9,8 +9,8 @@ pub use crate::synth_bridge::{
 };
 pub use dotrs_audio_synth::{
     AdsrConfig, AdsrEnvelope, AdsrStage, BiquadConfig, BiquadFilter, BiquadMode, ChipEnvelope,
-    ChiptuneSynth, DEFAULT_GENERAL_SYNTH_VOICES, DpcmVoice, EnvelopeCurve, FilterSweepConfig,
-    GateLength, GeneralSynth, Lfo, LfoConfig, LfoWaveform, MAX_DPCM_BYTES,
+    ChiptuneChannelMask, ChiptuneSynth, DEFAULT_GENERAL_SYNTH_VOICES, DpcmVoice, EnvelopeCurve,
+    FilterSweepConfig, GateLength, GeneralSynth, Lfo, LfoConfig, LfoWaveform, MAX_DPCM_BYTES,
     MAX_GENERAL_SYNTH_VOICES, MAX_SFX_RENDER_FRAMES, MixMode, ModulationConfig,
     NTSC_DPCM_PERIOD_TABLE, NTSC_NOISE_PERIOD_TABLE, NoiseMode, NoiseVoice, Note, NoteName, Pitch,
     PitchEnvelope, PitchEnvelopeConfig, PitchSweep, PulseDuty, PulseVoice, RetriggerMode,

@@ -1,0 +1,200 @@
+use alloc::vec::Vec;
+#[cfg(feature = "fs")]
+use dotrs::System::IO::{AsPath, File, Path};
+use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota, sample_f32_to_i16};
+
+use crate::mixer::engine::AudioMixer;
+
+const WAVE_FORMAT_PCM: u16 = 0x0001;
+const WAVE_FORMAT_IEEE_FLOAT: u16 = 0x0003;
+const WAV_CHUNK_SAMPLES: usize = 512;
+
+fn validate_mixer_wav_geometry(
+    sample_rate: u32,
+    channels: u16,
+    frames: usize,
+    bytes_per_sample: usize,
+    header_bytes: usize,
+    quota: &AudioQuota,
+) -> Result<(usize, u32, u32, u32, u16), AudioError> {
+    quota.validate_sample_rate(sample_rate)?;
+    quota.validate_channels(channels)?;
+
+    let ch = channels as usize;
+    let block_align_usize = ch
+        .checked_mul(bytes_per_sample)
+        .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let block_align = u16::try_from(block_align_usize)
+        .map_err(|_| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let byte_rate = sample_rate
+        .checked_mul(block_align as u32)
+        .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let data_bytes = frames
+        .checked_mul(block_align_usize)
+        .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let total_bytes = header_bytes
+        .checked_add(data_bytes)
+        .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    quota.validate_wav_bytes(total_bytes)?;
+
+    let riff_size_usize = total_bytes
+        .checked_sub(8)
+        .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let riff_size = u32::try_from(riff_size_usize)
+        .map_err(|_| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    let data_size = u32::try_from(data_bytes)
+        .map_err(|_| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+    Ok((total_bytes, riff_size, data_size, byte_rate, block_align))
+}
+
+/// `AudioMixer` の出力を 16-bit LPCM WAVE バイト列へ書き出します（クォータ事前検証済み）。
+pub fn encode_mixer_wav_pcm16(
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<Vec<u8>, AudioError> {
+    const HEADER_BYTES: usize = 44;
+    let sample_rate = mixer.sample_rate();
+    let channels = mixer.channels();
+    let (total_bytes, riff_size, data_size, byte_rate, block_align) =
+        validate_mixer_wav_geometry(sample_rate, channels, frames, 2, HEADER_BYTES, quota)?;
+
+    let mut out = Vec::with_capacity(total_bytes);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&WAVE_FORMAT_PCM.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_size.to_le_bytes());
+
+    let ch = channels as usize;
+    let max_chunk_frames = WAV_CHUNK_SAMPLES / ch;
+    let mut chunk_buf = [0.0f32; WAV_CHUNK_SAMPLES];
+    let mut remaining = frames;
+    while remaining > 0 {
+        let batch_frames = remaining.min(max_chunk_frames);
+        let batch_samples = batch_frames.saturating_mul(ch);
+        let Some(slice) = chunk_buf.chunks_mut(batch_samples).next() else {
+            return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+        };
+        let _ = mixer.render_interleaved(slice)?;
+        for &s in slice.iter() {
+            out.extend_from_slice(&sample_f32_to_i16(s).to_le_bytes());
+        }
+        remaining = remaining.saturating_sub(batch_frames);
+    }
+    Ok(out)
+}
+
+/// `AudioMixer` の出力を 32-bit IEEE Float WAVE バイト列（`fact` チャンク付き）へ書き出します。
+pub fn encode_mixer_wav_f32(
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<Vec<u8>, AudioError> {
+    const HEADER_BYTES: usize = 58;
+    let sample_rate = mixer.sample_rate();
+    let channels = mixer.channels();
+    let (total_bytes, riff_size, data_size, byte_rate, block_align) =
+        validate_mixer_wav_geometry(sample_rate, channels, frames, 4, HEADER_BYTES, quota)?;
+    let fact_sample_length = u32::try_from(frames)
+        .map_err(|_| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
+
+    let mut out = Vec::with_capacity(total_bytes);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&18u32.to_le_bytes());
+    out.extend_from_slice(&WAVE_FORMAT_IEEE_FLOAT.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&32u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(b"fact");
+    out.extend_from_slice(&4u32.to_le_bytes());
+    out.extend_from_slice(&fact_sample_length.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_size.to_le_bytes());
+
+    let ch = channels as usize;
+    let max_chunk_frames = WAV_CHUNK_SAMPLES / ch;
+    let mut chunk_buf = [0.0f32; WAV_CHUNK_SAMPLES];
+    let mut remaining = frames;
+    while remaining > 0 {
+        let batch_frames = remaining.min(max_chunk_frames);
+        let batch_samples = batch_frames.saturating_mul(ch);
+        let Some(slice) = chunk_buf.chunks_mut(batch_samples).next() else {
+            return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+        };
+        let _ = mixer.render_interleaved(slice)?;
+        for &s in slice.iter() {
+            out.extend_from_slice(&s.to_bits().to_le_bytes());
+        }
+        remaining = remaining.saturating_sub(batch_frames);
+    }
+    Ok(out)
+}
+
+#[cfg(feature = "fs")]
+fn write_mixer_bytes_to_path(path: Path<'_>, bytes: &[u8]) -> Result<(), AudioError> {
+    File::write_all_bytes(path, bytes).map_err(|_| {
+        AudioError::new(
+            AudioErrorKind::IoError,
+            "ミキサー WAV ファイルの書き出しに失敗しました",
+        )
+    })
+}
+
+#[cfg(feature = "fs")]
+fn write_mixer_wav_pcm16_path(
+    path: Path<'_>,
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    let bytes = encode_mixer_wav_pcm16(mixer, frames, quota)?;
+    write_mixer_bytes_to_path(path, &bytes)
+}
+
+#[cfg(feature = "fs")]
+fn write_mixer_wav_f32_path(
+    path: Path<'_>,
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    let bytes = encode_mixer_wav_f32(mixer, frames, quota)?;
+    write_mixer_bytes_to_path(path, &bytes)
+}
+
+/// `AudioMixer` の出力を 16-bit LPCM WAVE ファイルへ書き出します。
+#[cfg(feature = "fs")]
+pub fn write_mixer_wav_pcm16_file(
+    path: impl AsPath,
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    write_mixer_wav_pcm16_path(path.as_path(), mixer, frames, quota)
+}
+
+/// `AudioMixer` の出力を 32-bit IEEE Float WAVE ファイルへ書き出します。
+#[cfg(feature = "fs")]
+pub fn write_mixer_wav_f32_file(
+    path: impl AsPath,
+    mixer: &mut AudioMixer,
+    frames: usize,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    write_mixer_wav_f32_path(path.as_path(), mixer, frames, quota)
+}

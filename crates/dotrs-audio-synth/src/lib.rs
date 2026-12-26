@@ -10,7 +10,7 @@ pub use error::{SynthError, SynthErrorKind, SynthSource};
 pub use lfo::{
     Lfo, LfoConfig, LfoWaveform, PitchEnvelope, PitchEnvelopeConfig, semitones_to_freq_ratio,
 };
-pub use mixer::{ChiptuneSynth, MixMode, SynthChannel};
+pub use mixer::{ChiptuneChannelMask, ChiptuneSynth, MixMode, SynthChannel};
 pub use osc_dpcm::{DpcmVoice, MAX_DPCM_BYTES, NTSC_DPCM_PERIOD_TABLE, encode_dpcm_1bit};
 pub use osc_noise::{NTSC_NOISE_PERIOD_TABLE, NoiseMode, NoiseVoice};
 pub use osc_pulse::{PulseDuty, PulseVoice};

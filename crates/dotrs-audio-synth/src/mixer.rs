@@ -1,3 +1,4 @@
+use core::ops::{BitOr, BitOrAssign};
 use dotrs::System::MathF;
 
 use crate::error::{
@@ -56,6 +57,75 @@ impl SynthChannel {
             Self::Noise => 3,
             Self::Dpcm => 4,
         }
+    }
+}
+
+/// 5ch チップチューン音源の非破壊ダッキング用チャンネルビットマスクです。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ChiptuneChannelMask(u8);
+
+impl ChiptuneChannelMask {
+    pub const NONE: Self = Self(0);
+    pub const PULSE1: Self = Self(1 << 0);
+    pub const PULSE2: Self = Self(1 << 1);
+    pub const TRIANGLE: Self = Self(1 << 2);
+    pub const NOISE: Self = Self(1 << 3);
+    pub const DPCM: Self = Self(1 << 4);
+    pub const ALL: Self = Self(0x1F);
+
+    /// 生ビット値からチャンネルマスクを構築します（上位 3 ビットはマスク）。
+    pub const fn new(bits: u8) -> Self {
+        Self(bits & Self::ALL.0)
+    }
+
+    /// 内部ビット値を返します。
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// 1 チャンネルも指定されていない場合に `true` を返します。
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// `other` の全ビットを含む場合に `true` を返します。
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    /// 2 つのマスクの和集合を返します。
+    pub const fn union(self, other: Self) -> Self {
+        Self((self.0 | other.0) & Self::ALL.0)
+    }
+
+    /// `other` に含まれるビットを除いたマスクを返します。
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// 単一チャンネルに対応するマスクを返します。
+    pub const fn from_channel(channel: SynthChannel) -> Self {
+        match channel {
+            SynthChannel::Pulse1 => Self::PULSE1,
+            SynthChannel::Pulse2 => Self::PULSE2,
+            SynthChannel::Triangle => Self::TRIANGLE,
+            SynthChannel::Noise => Self::NOISE,
+            SynthChannel::Dpcm => Self::DPCM,
+        }
+    }
+}
+
+impl BitOr for ChiptuneChannelMask {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self::Output {
+        self.union(rhs)
+    }
+}
+
+impl BitOrAssign for ChiptuneChannelMask {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = self.union(rhs);
     }
 }
 
@@ -123,6 +193,7 @@ pub struct ChiptuneSynth {
     gains: [f32; 5],
     pans: [f32; 5],
     muted: [bool; 5],
+    duck_mask: ChiptuneChannelMask,
     pulse1: PulseVoice,
     pulse2: PulseVoice,
     triangle: TriangleVoice,
@@ -147,6 +218,7 @@ impl ChiptuneSynth {
             gains: [1.0f32; 5],
             pans: [0.0f32; 5],
             muted: [false; 5],
+            duck_mask: ChiptuneChannelMask::NONE,
             pulse1: PulseVoice::create(sample_rate)?,
             pulse2: PulseVoice::create(sample_rate)?,
             triangle: TriangleVoice::create(sample_rate)?,
@@ -261,6 +333,22 @@ impl ChiptuneSynth {
         self.muted.get(channel.index()).copied().unwrap_or(false)
     }
 
+    /// 位相やエンベロープ進行を止めずに出力のみ一時ミュートするダッキングマスクを設定します。
+    pub fn set_duck_mask(&mut self, mask: ChiptuneChannelMask) {
+        self.duck_mask = ChiptuneChannelMask::new(mask.bits());
+    }
+
+    /// 現在のダッキングマスクを返します。
+    pub const fn duck_mask(&self) -> ChiptuneChannelMask {
+        self.duck_mask
+    }
+
+    /// 指定チャンネルがダッキング中かどうかを返します。
+    pub const fn is_channel_ducked(&self, channel: SynthChannel) -> bool {
+        self.duck_mask
+            .contains(ChiptuneChannelMask::from_channel(channel))
+    }
+
     /// チャンネルの個別ゲイン（`0.0..=1.0`）を設定します。
     pub fn set_channel_gain(&mut self, channel: SynthChannel, gain: f32) {
         if let Some(slot) = self.gains.get_mut(channel.index()) {
@@ -337,7 +425,7 @@ impl ChiptuneSynth {
     }
 
     fn effective_gain(&self, ch: SynthChannel) -> f32 {
-        if self.is_channel_muted(ch) {
+        if self.is_channel_muted(ch) || self.is_channel_ducked(ch) {
             f32::from_bits(0)
         } else {
             self.channel_gain(ch)

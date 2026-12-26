@@ -6,6 +6,8 @@
 extern crate alloc;
 
 mod test_alsa;
+mod test_mixer_core;
+mod test_mixer_stream;
 mod test_options;
 mod test_pulse;
 mod test_ring;
@@ -253,6 +255,54 @@ fn suite_main() -> i32 {
     run_case(
         "汎用シンセ複合レンダリング 3 環境 0 ULP ダイジェスト一致",
         test_sfx_general::test_general_synth_zero_ulp_digest,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer 4バス制御・定電力/線形パン・スムージング脱クリック",
+        test_mixer_core::test_mixer_buses_pan_and_smoothing,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer 世代付きVoiceHandle・優先度保護・ボイススチール3種",
+        test_mixer_core::test_mixer_voice_handle_and_steal_policies,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer PcmClip ピッチ可変再生・シームレスループ境界連続性",
+        test_mixer_core::test_mixer_pcm_clip_pitch_and_seamless_loop,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer ChiptuneChannelMask ダッキング復帰・分割描画0ULP不変性",
+        test_mixer_core::test_mixer_chiptune_duck_and_chunk_invariance,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer Lock-Free SPSC コマンド並列ストレス・満杯時非ブロック",
+        test_mixer_stream::test_mixer_spsc_command_multithread_and_overflow,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer MasterLimiter・ソフトクリッパ保護とステレオリンク定位",
+        test_mixer_stream::test_mixer_master_limiter_and_soft_clip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer ストリーム直結供給・WAV書き出し・一時領域自動削除",
+        test_mixer_stream::test_mixer_stream_direct_and_wav_export,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer 複合ステレオレンダリング 3 環境 0 ULP ダイジェスト一致",
+        test_mixer_stream::test_mixer_composite_zero_ulp_digest,
         &mut passed,
         &mut failed,
     );
