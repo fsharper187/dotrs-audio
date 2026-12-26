@@ -1,6 +1,6 @@
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_int, c_ulong, c_void};
 use core::mem::{MaybeUninit, size_of};
 
 use crate::backend::PalError;
@@ -19,6 +19,8 @@ pub const MSG_NOSIGNAL: i32 = 0x4000;
 pub const F_GETFL: i32 = 3;
 pub const F_SETFL: i32 = 4;
 pub const O_RDONLY: i32 = 0;
+pub const O_WRONLY: i32 = 1;
+pub const O_RDWR: i32 = 2;
 pub const O_NONBLOCK: i32 = 0o4000;
 pub const O_CLOEXEC: i32 = 0o2000000;
 pub const EFD_NONBLOCK: i32 = 0o4000;
@@ -30,12 +32,21 @@ pub const POLLERR: i16 = 0x0008;
 pub const POLLHUP: i16 = 0x0010;
 pub const POLLNVAL: i16 = 0x0020;
 
+pub const EPERM: i32 = 1;
 pub const EINTR: i32 = 4;
+pub const EIO: i32 = 5;
 pub const EAGAIN: i32 = 11;
 pub const EWOULDBLOCK: i32 = 11;
+pub const EACCES: i32 = 13;
+pub const ENODEV: i32 = 19;
 pub const EINVAL: i32 = 22;
-pub const EPERM: i32 = 1;
+pub const EPIPE: i32 = 32;
+pub const EBADFD: i32 = 77;
+pub const ESTRPIPE: i32 = 86;
 pub const EOPNOTSUPP: i32 = 95;
+
+pub const RTLD_LOCAL: c_int = 0;
+pub const RTLD_NOW: c_int = 2;
 
 pub const CLOCK_MONOTONIC: i32 = 1;
 pub const HANDSHAKE_TIMEOUT_MS: u64 = 1_500;
@@ -133,6 +144,10 @@ unsafe extern "C" {
     fn eventfd(initval: u32, flags: c_int) -> c_int;
     fn poll(fds: *mut PollFd, nfds: usize, timeout: c_int) -> c_int;
     fn open(pathname: *const u8, flags: c_int, ...) -> c_int;
+    fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+    fn dlopen(filename: *const u8, flags: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, symbol: *const u8) -> *mut c_void;
+    fn dlclose(handle: *mut c_void) -> c_int;
     fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
     fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
     fn close(fd: c_int) -> c_int;
@@ -161,6 +176,65 @@ unsafe extern "C" {
 pub fn last_errno() -> i32 {
     let ptr = unsafe { __errno_location() };
     if ptr.is_null() { 0 } else { unsafe { *ptr } }
+}
+
+/// パス（NUL 終端）を指定フラグで開きます。
+pub fn open_path_raw(path_with_nul: &[u8], flags: i32) -> i32 {
+    if path_with_nul.is_empty() || path_with_nul.last() != Some(&0) {
+        return -1;
+    }
+    unsafe { open(path_with_nul.as_ptr(), flags) }
+}
+
+/// 引数なしの `ioctl` を呼び出します。
+pub fn sys_ioctl_none(fd: i32, request: c_ulong) -> c_int {
+    unsafe { ioctl(fd, request, 0usize) }
+}
+
+/// ポインタ引数を伴う `ioctl` を呼び出します。
+pub fn sys_ioctl_ptr(fd: i32, request: c_ulong, arg: *mut c_void) -> c_int {
+    unsafe { ioctl(fd, request, arg) }
+}
+
+/// 動的共有ライブラリの RAII ガードです（`dlopen` / `dlclose`）。
+pub struct DlLibraryGuard {
+    handle: *mut c_void,
+}
+
+unsafe impl Send for DlLibraryGuard {}
+
+impl DlLibraryGuard {
+    /// 共有ライブラリを `RTLD_NOW | RTLD_LOCAL` で開きます。
+    pub fn open(name_with_nul: &[u8]) -> Option<Self> {
+        if name_with_nul.is_empty() || name_with_nul.last() != Some(&0) {
+            return None;
+        }
+        let handle = unsafe { dlopen(name_with_nul.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self { handle })
+        }
+    }
+
+    /// ライブラリ内のシンボルアドレスを解決します（不在時は null）。
+    pub fn symbol(&self, sym_with_nul: &[u8]) -> *mut c_void {
+        if self.handle.is_null() || sym_with_nul.is_empty() || sym_with_nul.last() != Some(&0) {
+            return core::ptr::null_mut();
+        }
+        unsafe { dlsym(self.handle, sym_with_nul.as_ptr()) }
+    }
+}
+
+impl Drop for DlLibraryGuard {
+    fn drop(&mut self) {
+        if !self.handle.is_null() {
+            unsafe {
+                let _ = dlclose(self.handle);
+            }
+            self.handle = core::ptr::null_mut();
+        }
+    }
 }
 
 /// 単調増加クロックから現在時刻（ミリ秒）を取得します。

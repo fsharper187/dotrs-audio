@@ -37,9 +37,9 @@ pub fn test_backend_flags_and_cross_os_options() -> Result<(), String> {
                 "Pulse 実装有効時に is_wasapi_output_implemented が true です",
             ));
         }
-        if is_alsa_output_implemented() {
+        if !is_alsa_output_implemented() {
             return Err(String::from(
-                "v0.0.3 時点で is_alsa_output_implemented が true です",
+                "v0.0.4 時点で Linux 環境の is_alsa_output_implemented が false です",
             ));
         }
     }
@@ -89,7 +89,7 @@ pub fn test_backend_flags_and_cross_os_options() -> Result<(), String> {
 
 pub fn test_alsa_only_unimplemented_and_fallback() -> Result<(), String> {
     if !is_pulse_output_implemented() {
-        Console::write_line("INFO: Linux Pulse 対象外環境のため AlsaOnly 未実装検証をスキップ");
+        Console::write_line("INFO: Linux ALSA 対象外環境のため AlsaOnly 動作検証をスキップ");
         return Ok(());
     }
 
@@ -97,12 +97,19 @@ pub fn test_alsa_only_unimplemented_and_fallback() -> Result<(), String> {
         .with_target(OutputTarget::Hardware)
         .with_linux(LinuxOutputOptions::new().with_backend(LinuxBackendPolicy::AlsaOnly))
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError);
-    if AudioOutputStream::create(&err_opts).err().map(|e| e.kind())
-        != Some(AudioErrorKind::BackendUnavailable)
-    {
-        return Err(String::from(
-            "AlsaOnly ReturnError が BackendUnavailable になりません",
-        ));
+    match AudioOutputStream::create(&err_opts) {
+        Ok(mut stream) => {
+            stream.close();
+            return Ok(());
+        }
+        Err(err) => {
+            if err.kind() != AudioErrorKind::DeviceUnavailable {
+                return Err(format!(
+                    "v0.0.4 AlsaOnly ReturnError が DeviceUnavailable になりません: {:?}",
+                    err.kind()
+                ));
+            }
+        }
     }
 
     let fb_opts = err_opts.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);

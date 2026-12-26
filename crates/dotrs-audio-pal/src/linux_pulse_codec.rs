@@ -1,3 +1,4 @@
+use crate::backend::PalSampleFormat;
 use crate::linux_pulse_proto::{
     CHANNEL_CONTROL, MAX_CONTROL_PAYLOAD_BYTES, OP_PLAYBACK_STREAM_KILLED, OP_REQUEST,
     PSTREAM_HEADER_BYTES, PulseSampleEncoding, TagReader, read_u32_be,
@@ -97,34 +98,39 @@ const fn sample_f32_to_i32_le(sample: f32) -> [u8; 4] {
     val.to_le_bytes()
 }
 
+/// インターリーブ `f32` サンプル列を指定サンプル形式の Little-Endian PCM バイト列へ変換します。
+pub fn encode_f32_to_le_pcm(format: PalSampleFormat, samples: &[f32], out_bytes: &mut [u8]) {
+    match format {
+        PalSampleFormat::F32 => {
+            for (dst, &sample) in out_bytes.chunks_exact_mut(4).zip(samples.iter()) {
+                dst.copy_from_slice(&clamp_sample_f32(sample).to_le_bytes());
+            }
+        }
+        PalSampleFormat::I16 => {
+            for (dst, &sample) in out_bytes.chunks_exact_mut(2).zip(samples.iter()) {
+                dst.copy_from_slice(&sample_f32_to_i16_le(sample));
+            }
+        }
+        PalSampleFormat::I24 => {
+            for (dst, &sample) in out_bytes.chunks_exact_mut(3).zip(samples.iter()) {
+                dst.copy_from_slice(&sample_f32_to_i24_le(sample));
+            }
+        }
+        PalSampleFormat::I32 => {
+            for (dst, &sample) in out_bytes.chunks_exact_mut(4).zip(samples.iter()) {
+                dst.copy_from_slice(&sample_f32_to_i32_le(sample));
+            }
+        }
+    }
+}
+
 /// インターリーブ `f32` サンプル列を PulseAudio 確定形式の LE バイト列へ変換します。
 pub fn encode_f32_to_pulse_bytes(
     encoding: PulseSampleEncoding,
     samples: &[f32],
     out_bytes: &mut [u8],
 ) {
-    match encoding {
-        PulseSampleEncoding::Float32Le => {
-            for (dst, &sample) in out_bytes.chunks_exact_mut(4).zip(samples.iter()) {
-                dst.copy_from_slice(&clamp_sample_f32(sample).to_le_bytes());
-            }
-        }
-        PulseSampleEncoding::S16Le => {
-            for (dst, &sample) in out_bytes.chunks_exact_mut(2).zip(samples.iter()) {
-                dst.copy_from_slice(&sample_f32_to_i16_le(sample));
-            }
-        }
-        PulseSampleEncoding::S24Le => {
-            for (dst, &sample) in out_bytes.chunks_exact_mut(3).zip(samples.iter()) {
-                dst.copy_from_slice(&sample_f32_to_i24_le(sample));
-            }
-        }
-        PulseSampleEncoding::S32Le => {
-            for (dst, &sample) in out_bytes.chunks_exact_mut(4).zip(samples.iter()) {
-                dst.copy_from_slice(&sample_f32_to_i32_le(sample));
-            }
-        }
-    }
+    encode_f32_to_le_pcm(encoding.to_pal_sample_format(), samples, out_bytes);
 }
 
 /// 稼働中の非同期通知（ヒープ確保ゼロ）イベントです。

@@ -4,7 +4,7 @@
 extern crate alloc;
 
 pub use dotrs_audio_core::{
-    AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
+    ActiveBackend, AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
     DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, LinuxOutputOptions, OutputTarget,
     PcmFormat, PcmRingBuffer, SampleFormat, ShareMode, StreamingResampler, WindowsBackend,
     WindowsOutputOptions, encode_wav_f32, encode_wav_pcm16, encode_wav_pcm16_from_f32,

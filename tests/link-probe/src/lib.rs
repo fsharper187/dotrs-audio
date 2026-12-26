@@ -6,9 +6,10 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    AudioOutputOptions, AudioOutputStream, AudioQuota, OutputTarget, encode_wav_pcm16,
-    is_alsa_output_implemented, is_native_output_implemented, is_pulse_output_implemented,
-    is_wasapi_output_implemented, write_wav_f32_file,
+    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, LinuxBackendPolicy,
+    LinuxOutputOptions, OutputTarget, encode_wav_pcm16, is_alsa_output_implemented,
+    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
+    write_wav_f32_file,
 };
 
 #[used]
@@ -45,15 +46,28 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         AudioOutputOptions::new()
             .with_sample_rate(44_100)
             .with_channels(1)
-            .with_target(OutputTarget::Hardware),
+            .with_target(OutputTarget::Hardware)
+            .with_linux(LinuxOutputOptions::new().with_backend(LinuxBackendPolicy::AlsaThenPulse)),
     );
     if let Ok(mut hw_stream) = AudioOutputStream::create(&hw_opts) {
+        let _ = black_box(hw_stream.active_backend() == ActiveBackend::AlsaLib);
         let silence = [0.0f32; 4];
         let _ = black_box(hw_stream.write_frames_f32(&silence));
         hw_stream.pause();
         hw_stream.resume();
         hw_stream.simulate_disconnect();
         hw_stream.close();
+    }
+    let alsa_opts = black_box(
+        AudioOutputOptions::new()
+            .with_sample_rate(44_100)
+            .with_channels(1)
+            .with_target(OutputTarget::Hardware)
+            .with_linux(LinuxOutputOptions::new().with_backend(LinuxBackendPolicy::AlsaOnly)),
+    );
+    if let Ok(mut alsa_stream) = AudioOutputStream::create(&alsa_opts) {
+        let _ = black_box(alsa_stream.active_backend());
+        alsa_stream.close();
     }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)

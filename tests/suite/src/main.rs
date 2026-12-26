@@ -5,6 +5,7 @@
 
 extern crate alloc;
 
+mod test_alsa;
 mod test_options;
 mod test_pulse;
 mod test_ring;
@@ -132,7 +133,7 @@ fn suite_main() -> i32 {
         &mut failed,
     );
     run_case(
-        "Linux Pulse AlsaOnly 未実装明示エラー・FallbackToNull 退避",
+        "Linux Pulse AlsaOnly デバイス不在 DeviceUnavailable・FallbackToNull 退避",
         test_pulse::test_alsa_only_unimplemented_and_fallback,
         &mut passed,
         &mut failed,
@@ -146,6 +147,24 @@ fn suite_main() -> i32 {
     run_case(
         "Linux Pulse Polling（個別上書き）・AlsaThenPulse・切断退避",
         test_pulse::test_pulse_polling_alsa_fallback_and_disconnect,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "ActiveBackend 基本・実装フラグ排他・Windows での AlsaOnly 併記無害性",
+        test_alsa::test_active_backend_basics_and_flags,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux ALSA AlsaOnly（EventAsync/Polling）実機または不在時安全退避",
+        test_alsa::test_alsa_only_event_and_polling,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux ALSA AlsaThenPulse 自動フォールバックおよび全ポリシー一貫性",
+        test_alsa::test_alsa_then_pulse_and_consistency,
         &mut passed,
         &mut failed,
     );

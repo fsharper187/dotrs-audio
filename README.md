@@ -1,15 +1,21 @@
-# dotrs-audio (v0.0.3)
+# dotrs-audio (v0.0.4)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.3）
+## 主な特徴（v0.0.4）
 
+- **Linux ALSA 2 段再生バックエンド（`-lasound` 非リンク・自動フォールバック）**
+  - **Tier 1（`ActiveBackend::AlsaLib`）**：実行時に `libasound.so.2` を `dlopen` / `dlsym` で動的ロード（`snd_pcm_close` 完了後に `dlclose` する RAII 寿命保護・`alloca` 不使用・C 可変長引数コールバック不使用）。コンパイル時 `-lasound` リンクはゼロ。
+  - **Tier 2（`ActiveBackend::AlsaIoctl`）**：`libasound.so.2` 不在・シンボル不足・デバイスオープン失敗時に、`/dev/snd/pcmC*D*p` カーネル `ioctl` 直結ドライバへ自動退避（段階的 `HW_REFINE` → `HW_PARAMS` → `PREPARE`・`SNDRV_PCM_IOCTL_WRITEI_FRAMES`）。
+  - `DriveMode::EventAsync`（`poll` イベント駆動）と `DriveMode::Polling`（周期ポーリング＋`eventfd` 即時制御起床）、`pause()` / `resume()`、XRUN/サスペンド復帰、切断時安全退避に対応。
+- **`LinuxBackendPolicy` 全 4 モード完成 ＆ `ActiveBackend` 実効照会 API**
+  - `PulseThenAlsa`（既定）/ `AlsaThenPulse` / `PulseSocketOnly` / `AlsaOnly` の全 4 モードを Linux 側で完全実装。
+  - OS 非依存の `ActiveBackend::{Null, Memory, Wasapi, PulseSocket, AlsaLib, AlsaIoctl}` および `AudioOutputStream::active_backend(&self)` により、フォールバック後の実効バックエンドを型安全に確認可能。
 - **Linux PulseAudio UNIX ソケット直結再生バックエンド（`-lpulse` 非リンク・PipeWire / PulseAudio / WSLg 対応）**
   - `libpulse` / `libasound` を一切リンクせず、`AF_UNIX` ドメインソケット上のネイティブバイナリプロトコル（v16・SHM/memfd 無効）で直接通信。glibc では `libc.so.6` のみ、musl では `libc.musl-x86_64.so.1` のみを維持。
   - `$PULSE_SERVER`（`{machine-id}` / `unix:` / 絶対パス、TCP 拒否）および既定探索順（`$XDG_RUNTIME_DIR/pulse/native` → `/run/user/<euid>/pulse/native` → `/mnt/wslg/PulseServer` → `/run/pulse/native` → `/var/run/pulse/native`）で自動検出。
   - `MSG_NOSIGNAL` による `SIGPIPE` 抑止、`SCM_CREDENTIALS` 同梱初回認証、Cookie 探索（不在時はゼロ埋め 256 バイト）。
   - `DriveMode::EventAsync`（`poll` イベント駆動）と `DriveMode::Polling`（周期ポーリング＋`eventfd` 即時制御起床）、`OpCorkPlaybackStream` 連動の `pause()` / `resume()`、切断時安全退避（`ReturnError` / `FallbackToNull`）に対応。
-  - `LinuxBackendPolicy`：`PulseSocketOnly` / `PulseThenAlsa` / `AlsaThenPulse` で PulseAudio 再生に対応、`AlsaOnly` は v0.0.3 では未実装のため `BackendUnavailable`（または `FallbackToNull` 退避）を返却。
 - **Windows WASAPI 共有モード再生バックエンド（`ole32.dll` 最小 COM 直結）**
   - `CoInitializeEx` から全 COM 生成・レンダーループ・`Stop()`・`Release()`・`CoUninitialize()` までを専用ワーカースレッド内へ完全隔離し、呼び出し元スレッドの COM アパートメントを汚染しません。
   - `DriveMode::EventAsync`（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` ＋ `WaitForMultipleObjects`）と `DriveMode::Polling`（`WaitForSingleObject` 周期待機＋即時制御応答）の両駆動モードに対応。
@@ -18,7 +24,7 @@
   - `is_native_output_implemented()`：Windows / Linux で `true`
   - `is_wasapi_output_implemented()`：Windows で `true`
   - `is_pulse_output_implemented()`：Linux で `true`
-  - `is_alsa_output_implemented()`：v0.0.3 では全環境 `false`
+  - `is_alsa_output_implemented()`：Linux で `true`
 - **Thick Safe Core / Thin PAL アーキテクチャ**
   - OS 依存コードおよび `#[cfg(windows)]` / `#[cfg(target_os = "linux")]` は `crates/dotrs-audio-pal` 1 クレートのみに隔離。
   - `crates/dotrs-audio-core`、`crates/dotrs-audio`、`tests/link-probe`、`tests/suite`、`tests/runner` の全クレートで `#![forbid(unsafe_code)]`・OS 条件分岐ゼロ・完全 Panic-Free・直接添字ゼロを徹底。

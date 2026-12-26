@@ -36,3 +36,16 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `AF_UNIX` sockets with `MSG_NOSIGNAL` and `SCM_CREDENTIALS`. No LGPL-licensed
   `libpulse` source code or `/usr/include/pulse/*` headers were read,
   referenced, or linked.
+- **ALSA Public C ABI (`libasound.so.2` runtime `dlopen`) & Linux Kernel
+  `/dev/snd/pcmC*D*p` UAPI (`Linux-syscall-note`)**:
+  - Tier 1 (`ActiveBackend::AlsaLib`) dynamically loads `libasound.so.2` at
+    runtime via `dlopen` / `dlsym` using opaque handle types (`SndPcm`,
+    `SndPcmHwParams`) and publicly documented C ABI function signatures only.
+    No compile-time `-lasound` link, no variadic error callbacks, and no
+    LGPL-2.1 `alsa-lib` source code or internal macros were referenced or
+    copied.
+  - Tier 2 (`ActiveBackend::AlsaIoctl`) communicates directly with Linux kernel
+    ALSA PCM character devices (`/dev/snd/pcmC*D*p`) using standard kernel
+    system-call boundary UAPI `ioctl` numbers and layouts (`Linux-syscall-note`
+    exception: `PVERSION`, `HW_REFINE`, `HW_PARAMS`, `PREPARE`, `START`, `DROP`,
+    `PAUSE`, `RESUME`, `WRITEI_FRAMES`).

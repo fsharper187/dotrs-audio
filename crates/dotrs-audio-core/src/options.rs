@@ -1,5 +1,16 @@
 use crate::quota::AudioQuota;
 
+/// 現在実際に選択・稼働している出力バックエンド種別です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActiveBackend {
+    Null,
+    Memory,
+    Wasapi,
+    PulseSocket,
+    AlsaLib,
+    AlsaIoctl,
+}
+
 /// 出力ターゲット種別です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputTarget {

@@ -4,12 +4,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 use dotrs_audio_core::{
-    AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
+    ActiveBackend, AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
     DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, OutputTarget, PcmFormat, PcmRingBuffer,
     SampleFormat, ShareMode, StreamingResampler, map_frame_channels, sanitize_samples_f32,
 };
 use dotrs_audio_pal::{
-    PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig,
+    PalActiveBackend, PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig,
     PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalSink, PalSourceFactory,
     PalStreamFormat,
 };
@@ -60,6 +60,17 @@ const fn to_pal_format(fmt: PcmFormat) -> PalStreamFormat {
         SampleFormat::I16 => PalSampleFormat::I16,
     };
     PalStreamFormat::new(fmt.sample_rate(), fmt.channels(), sf)
+}
+
+const fn from_pal_active_backend(backend: PalActiveBackend) -> ActiveBackend {
+    match backend {
+        PalActiveBackend::Null => ActiveBackend::Null,
+        PalActiveBackend::Memory => ActiveBackend::Memory,
+        PalActiveBackend::Wasapi => ActiveBackend::Wasapi,
+        PalActiveBackend::PulseSocket => ActiveBackend::PulseSocket,
+        PalActiveBackend::AlsaLib => ActiveBackend::AlsaLib,
+        PalActiveBackend::AlsaIoctl => ActiveBackend::AlsaIoctl,
+    }
 }
 
 const fn map_pal_error(err: PalError) -> AudioError {
@@ -472,6 +483,18 @@ impl AudioOutputStream {
     /// 現在有効な出力ターゲットを返します。
     pub const fn active_target(&self) -> OutputTarget {
         self.active_target
+    }
+
+    /// 現在実際に選択・稼働しているバックエンド種別を返します。
+    pub fn active_backend(&self) -> ActiveBackend {
+        if self.active_target == OutputTarget::Hardware
+            && self.state != StreamState::Closed
+            && self.sink.status() == PalBackendStatus::Disconnected
+            && self.fallback_policy == DeviceFallbackPolicy::FallbackToNull
+        {
+            return ActiveBackend::Null;
+        }
+        from_pal_active_backend(self.sink.active_backend())
     }
 
     /// デバイス不在・切断による Null フォールバックが有効かどうかを返します。

@@ -2,12 +2,11 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::ffi::c_void;
 use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use crate::backend::{
-    PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig, PalSampleFormat,
-    PalSourceFactory, PalStreamFormat,
+    PalActiveBackend, PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig,
+    PalSampleFormat, PalSourceFactory, PalStreamFormat,
 };
 use crate::linux_pulse_codec::{PulseRxEvent, RxFrameDecoder, encode_f32_to_pulse_bytes};
 use crate::linux_pulse_proto::{
@@ -42,15 +41,20 @@ const SAMPLE_FMT_I16: u8 = 1;
 const SAMPLE_FMT_I24: u8 = 2;
 const SAMPLE_FMT_I32: u8 = 3;
 
+const BACKEND_PULSE: u8 = 0;
+const BACKEND_ALSA_LIB: u8 = 1;
+const BACKEND_ALSA_IOCTL: u8 = 2;
+
 const CHUNK_MAX_FRAMES: usize = 1_024;
 const WATCHDOG_TIMEOUT_MS: i32 = 100;
 
-/// メインスレッドと PulseAudio 専用ワーカースレッド間の共有状態です。
+/// メインスレッドと Linux オーディオ専用ワーカースレッド間の共有状態です。
 pub struct LinuxSharedState {
     init_code: AtomicU8,
     init_rate: AtomicU32,
     init_channels: AtomicU16,
     init_sample_fmt: AtomicU8,
+    init_backend: AtomicU8,
     pub desired_command: AtomicU8,
     pub worker_status: AtomicU8,
     pub rendered_frames: AtomicU64,
@@ -70,6 +74,7 @@ impl LinuxSharedState {
             init_rate: AtomicU32::new(0),
             init_channels: AtomicU16::new(0),
             init_sample_fmt: AtomicU8::new(SAMPLE_FMT_F32),
+            init_backend: AtomicU8::new(BACKEND_PULSE),
             desired_command: AtomicU8::new(CMD_RUN),
             worker_status: AtomicU8::new(STATUS_RUNNING),
             rendered_frames: AtomicU64::new(0),
@@ -79,21 +84,27 @@ impl LinuxSharedState {
         })
     }
 
-    fn publish_init_ok(&self, fmt: PalStreamFormat) {
+    pub fn publish_init_ok(&self, fmt: PalStreamFormat, backend: PalActiveBackend) {
         let code = match fmt.sample_format() {
             PalSampleFormat::F32 => SAMPLE_FMT_F32,
             PalSampleFormat::I16 => SAMPLE_FMT_I16,
             PalSampleFormat::I24 => SAMPLE_FMT_I24,
             PalSampleFormat::I32 => SAMPLE_FMT_I32,
         };
+        let backend_code = match backend {
+            PalActiveBackend::AlsaLib => BACKEND_ALSA_LIB,
+            PalActiveBackend::AlsaIoctl => BACKEND_ALSA_IOCTL,
+            _ => BACKEND_PULSE,
+        };
         self.init_rate.store(fmt.sample_rate(), Ordering::Relaxed);
         self.init_channels.store(fmt.channels(), Ordering::Relaxed);
         self.init_sample_fmt.store(code, Ordering::Relaxed);
+        self.init_backend.store(backend_code, Ordering::Relaxed);
         self.init_code.store(INIT_OK, Ordering::Release);
         self.init_efd.signal();
     }
 
-    fn publish_init_err(&self, err: PalError) {
+    pub fn publish_init_err(&self, err: PalError) {
         let code = match err {
             PalError::BackendUnavailable => INIT_ERR_BACKEND_UNAVAILABLE,
             PalError::DeviceUnavailable => INIT_ERR_DEVICE_UNAVAILABLE,
@@ -109,7 +120,7 @@ impl LinuxSharedState {
     }
 
     /// ワーカースレッドのハンドシェイク完了を同期待機します。
-    pub fn wait_init_result(&self) -> Result<PalStreamFormat, PalError> {
+    pub fn wait_init_result(&self) -> Result<(PalStreamFormat, PalActiveBackend), PalError> {
         loop {
             let code = self.init_code.load(Ordering::Acquire);
             if code != INIT_PENDING {
@@ -121,10 +132,18 @@ impl LinuxSharedState {
                             SAMPLE_FMT_I32 => PalSampleFormat::I32,
                             _ => PalSampleFormat::F32,
                         };
-                        Ok(PalStreamFormat::new(
-                            self.init_rate.load(Ordering::Relaxed),
-                            self.init_channels.load(Ordering::Relaxed),
-                            sample_fmt,
+                        let active_backend = match self.init_backend.load(Ordering::Relaxed) {
+                            BACKEND_ALSA_LIB => PalActiveBackend::AlsaLib,
+                            BACKEND_ALSA_IOCTL => PalActiveBackend::AlsaIoctl,
+                            _ => PalActiveBackend::PulseSocket,
+                        };
+                        Ok((
+                            PalStreamFormat::new(
+                                self.init_rate.load(Ordering::Relaxed),
+                                self.init_channels.load(Ordering::Relaxed),
+                                sample_fmt,
+                            ),
+                            active_backend,
                         ))
                     }
                     INIT_ERR_BACKEND_UNAVAILABLE => Err(PalError::BackendUnavailable),
@@ -455,34 +474,46 @@ impl PulseSession {
     }
 }
 
-fn open_pulse_session(
+/// PulseAudio サーバへ接続しストリームをネゴシエーションします（`PalSourceFactory` 未消費）。
+pub fn connect_and_negotiate_pulse(
     config: &PalHardwareConfig,
-    build_source: PalSourceFactory,
-) -> Result<PulseSession, PalError> {
+) -> Result<(FdGuard, NegotiatedPulseStream), PalError> {
     let sock = connect_pulse_unix_socket()?;
     let cookie = load_pulse_cookie();
     let stream = negotiate_playback_stream(&sock, &cookie, config)?;
-    let source = build_source(stream.stream_format)?;
+    Ok((sock, stream))
+}
 
+/// 既にネゴシエーション済みの PulseAudio ストリームでワーカースレッドループを実行します。
+pub fn run_pulse_worker_session(
+    shared: &LinuxSharedState,
+    config: &PalHardwareConfig,
+    sock: FdGuard,
+    stream: NegotiatedPulseStream,
+    source: Box<dyn PalFrameSource>,
+) {
     let ch = stream.stream_format.channels() as usize;
-    let scratch_len = CHUNK_MAX_FRAMES
-        .checked_mul(ch)
-        .ok_or(PalError::QuotaExceeded)?;
-    let tx_cap = PSTREAM_HEADER_BYTES
-        .checked_add(
-            CHUNK_MAX_FRAMES
-                .checked_mul(stream.frame_bytes)
-                .ok_or(PalError::QuotaExceeded)?,
-        )
-        .ok_or(PalError::QuotaExceeded)?
-        .max(64);
+    let Some(scratch_len) = CHUNK_MAX_FRAMES.checked_mul(ch) else {
+        shared.publish_init_err(PalError::QuotaExceeded);
+        return;
+    };
+    let Some(payload_cap) = CHUNK_MAX_FRAMES.checked_mul(stream.frame_bytes) else {
+        shared.publish_init_err(PalError::QuotaExceeded);
+        return;
+    };
+    let Some(tx_cap) = PSTREAM_HEADER_BYTES.checked_add(payload_cap) else {
+        shared.publish_init_err(PalError::QuotaExceeded);
+        return;
+    };
     let poll_ms = compute_poll_ms(
         stream.actual_tlength_bytes,
         stream.frame_bytes,
         stream.stream_format.sample_rate(),
     );
 
-    Ok(PulseSession {
+    shared.publish_init_ok(stream.stream_format, PalActiveBackend::PulseSocket);
+
+    let mut session = PulseSession {
         sock,
         stream,
         drive_mode: config.linux_drive_mode(),
@@ -490,38 +521,13 @@ fn open_pulse_session(
         source,
         decoder: RxFrameDecoder::new(),
         scratch_f32: vec![f32::from_bits(0); scratch_len],
-        tx_buf: vec![0u8; tx_cap],
+        tx_buf: vec![0u8; tx_cap.max(64)],
         tx_pos: 0,
         tx_len: 0,
         tx_kind: TxKind::None,
         requested_bytes: stream.requested_bytes,
         corked: false,
         pending_cork: None,
-    })
-}
-
-/// PulseAudio UNIX ソケット専用ワーカースレッドエントリポイントです。
-pub unsafe extern "C" fn pulse_worker_entry(param: *mut c_void) -> *mut c_void {
-    if param.is_null() {
-        return core::ptr::null_mut();
-    }
-    let payload = unsafe { Box::from_raw(param.cast::<LinuxWorkerPayload>()) };
-    let LinuxWorkerPayload {
-        shared,
-        config,
-        build_source,
-    } = *payload;
-
-    let mut session = match open_pulse_session(&config, build_source) {
-        Ok(session) => session,
-        Err(err) => {
-            shared.publish_init_err(err);
-            return core::ptr::null_mut();
-        }
     };
-
-    shared.publish_init_ok(session.stream.stream_format);
-    session.run_loop(&shared);
-    drop(session);
-    core::ptr::null_mut()
+    session.run_loop(shared);
 }

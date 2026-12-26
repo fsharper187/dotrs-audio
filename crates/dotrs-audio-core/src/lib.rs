@@ -6,8 +6,8 @@ extern crate alloc;
 pub use error::{AudioError, AudioErrorKind};
 pub use format::{PcmFormat, SampleFormat, sample_f32_to_i16, sample_i16_to_f32};
 pub use options::{
-    AudioOutputOptions, DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, LinuxOutputOptions,
-    OutputTarget, ShareMode, WindowsBackend, WindowsOutputOptions,
+    ActiveBackend, AudioOutputOptions, DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy,
+    LinuxOutputOptions, OutputTarget, ShareMode, WindowsBackend, WindowsOutputOptions,
 };
 pub use quota::AudioQuota;
 pub use resampler::{StreamingResampler, map_frame_channels};

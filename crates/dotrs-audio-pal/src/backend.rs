@@ -8,7 +8,14 @@ use crate::windows;
 
 /// 現在のターゲット OS で Linux ALSA 出力バックエンドが実装済みかどうかを返します。
 pub const fn is_alsa_output_implemented() -> bool {
-    false
+    #[cfg(target_os = "linux")]
+    {
+        true
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// 現在のターゲット OS でネイティブ出力バックエンドが実装済みかどうかを返します。
@@ -96,6 +103,17 @@ pub enum PalTarget {
     Hardware,
     Memory,
     Null,
+}
+
+/// 実際に選択・稼働しているバックエンド種別です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PalActiveBackend {
+    Null,
+    Memory,
+    Wasapi,
+    PulseSocket,
+    AlsaLib,
+    AlsaIoctl,
 }
 
 /// 出力駆動方式です。
@@ -482,6 +500,18 @@ impl PalSink {
             Self::Windows(_) => PalTarget::Hardware,
             #[cfg(target_os = "linux")]
             Self::Linux(_) => PalTarget::Hardware,
+        }
+    }
+
+    /// 現在実際に稼働しているバックエンド種別を返します。
+    pub const fn active_backend(&self) -> PalActiveBackend {
+        match self {
+            Self::Memory(_) => PalActiveBackend::Memory,
+            Self::Null(_) => PalActiveBackend::Null,
+            #[cfg(windows)]
+            Self::Windows(_) => PalActiveBackend::Wasapi,
+            #[cfg(target_os = "linux")]
+            Self::Linux(s) => s.active_backend(),
         }
     }
 
