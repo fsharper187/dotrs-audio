@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/dotrs-audio-pal",
     "crates/dotrs-audio-core",
+    "crates/dotrs-audio-synth",
     "crates/dotrs-audio",
     "tests/link-probe",
     "tests/suite",
@@ -11,6 +12,7 @@ members = [
 default-members = [
     "crates/dotrs-audio-pal",
     "crates/dotrs-audio-core",
+    "crates/dotrs-audio-synth",
     "crates/dotrs-audio",
     "tests/link-probe",
     "tests/suite",

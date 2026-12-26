@@ -13,8 +13,12 @@ use dotrs_audio_pal::{
     PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalSink, PalSourceFactory,
     PalStreamFormat,
 };
+use dotrs_audio_synth::ChiptuneSynth;
+
+use crate::synth_bridge::map_synth_error;
 
 const PUMP_CHUNK_FRAMES: usize = 512;
+const SYNTH_STACK_SAMPLES: usize = 512;
 
 /// オーディオ出力ストリームのライフサイクル状態です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -421,6 +425,73 @@ impl AudioOutputStream {
             return Err(AudioError::from_kind(AudioErrorKind::InvalidDataLength));
         }
         Ok(self.ring.write_frames_i16(interleaved))
+    }
+
+    /// `ChiptuneSynth` から空き容量の範囲内で最大 `max_frames` をヒープ確保ゼロで直送します。
+    pub fn render_synth_frames(
+        &mut self,
+        synth: &mut ChiptuneSynth,
+        max_frames: usize,
+    ) -> Result<usize, AudioError> {
+        self.ensure_writable()?;
+        let app_ch = self.app_format.channels();
+        if synth.channels() != app_ch {
+            return Err(AudioError::new(
+                AudioErrorKind::InvalidChannelCount,
+                "シンセ出力チャンネル数とストリームのアプリ側チャンネル数が一致しません",
+            ));
+        }
+        let ch = app_ch as usize;
+        if ch == 0 || max_frames == 0 {
+            return Ok(0);
+        }
+
+        let free_frames = self.available_write_frames();
+        let mut remaining = free_frames.min(max_frames);
+        let max_batch_frames = SYNTH_STACK_SAMPLES / ch;
+        if max_batch_frames == 0 {
+            return Err(AudioError::from_kind(AudioErrorKind::InvalidChannelCount));
+        }
+
+        let mut stack_buf = [0.0f32; SYNTH_STACK_SAMPLES];
+        let mut total_written = 0usize;
+
+        while remaining > 0 {
+            let batch_frames = remaining.min(max_batch_frames);
+            let batch_samples = batch_frames.saturating_mul(ch);
+            let Some(slice) = stack_buf.chunks_mut(batch_samples).next() else {
+                return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+            };
+            synth.render_frames_f32(slice).map_err(map_synth_error)?;
+            let written = self.ring.write_frames_f32(slice);
+            total_written = total_written.saturating_add(written);
+            if written < batch_frames {
+                break;
+            }
+            remaining = remaining.saturating_sub(batch_frames);
+        }
+        Ok(total_written)
+    }
+
+    /// 現在の滞留フレーム数が目標値に満たない場合、不足分を `ChiptuneSynth` から自動補充します。
+    pub fn fill_from_synth(
+        &mut self,
+        synth: &mut ChiptuneSynth,
+        target_buffered_frames: usize,
+    ) -> Result<usize, AudioError> {
+        self.ensure_writable()?;
+        if synth.channels() != self.app_format.channels() {
+            return Err(AudioError::new(
+                AudioErrorKind::InvalidChannelCount,
+                "シンセ出力チャンネル数とストリームのアプリ側チャンネル数が一致しません",
+            ));
+        }
+        let buffered = self.buffered_frames();
+        if buffered >= target_buffered_frames {
+            return Ok(0);
+        }
+        let deficit = target_buffered_frames.saturating_sub(buffered);
+        self.render_synth_frames(synth, deficit)
     }
 
     /// デバイス側指定フレーム数を安全弁 1〜3 を通して PAL シンクへ送出します。

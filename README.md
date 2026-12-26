@@ -1,8 +1,19 @@
-# dotrs-audio (v0.0.4)
+# dotrs-audio (v0.0.5)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.4）
+## 主な特徴（v0.0.5）
+
+- **`dotrs-audio-synth` 新設（ファミコン風 4 系統ボイス ＋ 5ch チップチューンミキサ）**
+  - PAL・`dotrs-audio-core` 非依存の Stage 1 独立クレート（`#![forbid(unsafe_code)]`・OS 分岐ゼロ・並列ビルド維持）。
+  - 周波数（`f32` Hz）・MIDI ノート・セント偏差・音名定数（`Note::C2`〜`Note::C7`）を `dotrs::System::MathF` で 3 環境 0 ULP 決定論変換。
+  - **4 系統ボイス**：`PulseVoice`（4 種デューティ比・スイープ・エンベロープ・`RawSteps` / `PolyBlep`）、`TriangleVoice`（4-bit 32 ステップ階段波形・脱クリック位相保持消音）、`NoiseVoice`（15-bit LFSR 長短周期・NTSC 16 段周期＆Hz 指定）、`DpcmVoice`（1-bit デルタ変調再生 ＆ `encode_dpcm_1bit` 手続き波形変換）。
+  - **5ch `ChiptuneSynth`**：`MixMode::AuthenticNonlinear`（2A03 非線形 DAC 近似＋90Hz DC ブロッカ）と `MixMode::LinearClean`（個別ゲイン・ステレオパン線形合成）を切替可能。レンダー中ヒープ確保ゼロ。
+- **スピーカー直結ストリーミング ＆ `.wav` 一発書き出し**
+  - `AudioOutputStream::render_synth_frames` / `fill_from_synth` により、ヒープ確保ゼロの固定長スタックチャンク経由でリングバッファへ直送。
+  - `encode_synth_wav_pcm16` / `encode_synth_wav_f32` / `write_synth_wav_pcm16_file` / `write_synth_wav_f32_file` により、`AudioQuota` 事前検証付きで直接 `.wav` を生成・保存。
+
+## 継承機能（v0.0.1〜v0.0.4）
 
 - **Linux ALSA 2 段再生バックエンド（`-lasound` 非リンク・自動フォールバック）**
   - **Tier 1（`ActiveBackend::AlsaLib`）**：実行時に `libasound.so.2` を `dlopen` / `dlsym` で動的ロード（`snd_pcm_close` 完了後に `dlclose` する RAII 寿命保護・`alloca` 不使用・C 可変長引数コールバック不使用）。コンパイル時 `-lasound` リンクはゼロ。
@@ -46,35 +57,37 @@
 
 ```rust
 use dotrs_audio::{
-    AudioError, AudioOutputOptions, AudioOutputStream, AudioQuota, DriveMode,
-    LinuxBackendPolicy, LinuxOutputOptions, OutputTarget, ShareMode, WindowsBackend,
-    WindowsOutputOptions, encode_wav_pcm16_from_f32,
+    AudioError, AudioOutputOptions, AudioOutputStream, AudioQuota, ChiptuneSynth, GateLength,
+    IntoAudioError, LinuxBackendPolicy, LinuxOutputOptions, Note, OutputTarget, Pitch, PulseDuty,
+    ShareMode, WindowsBackend, WindowsOutputOptions, encode_synth_wav_pcm16,
 };
 
-pub fn render_demo() -> Result<alloc::vec::Vec<u8>, AudioError> {
+pub fn render_chiptune_demo() -> Result<alloc::vec::Vec<u8>, AudioError> {
+    let mut synth = ChiptuneSynth::create(44_100, 1).map_err(IntoAudioError::into_audio_error)?;
+    synth.pulse1_mut().set_duty(PulseDuty::Duty25);
+    synth
+        .pulse1_mut()
+        .note_on(Pitch::note(Note::A4), GateLength::Seconds(0.1))
+        .map_err(IntoAudioError::into_audio_error)?;
+
     let options = AudioOutputOptions::new()
         .with_sample_rate(44_100)
         .with_channels(1)
         .with_target(OutputTarget::Memory)
         .with_simulated_device_format(48_000, 2)
-        .with_drive_mode(DriveMode::EventAsync)
         .with_windows(
             WindowsOutputOptions::new()
                 .with_backend(WindowsBackend::Wasapi)
                 .with_share_mode(ShareMode::Shared),
         )
-        .with_linux(
-            LinuxOutputOptions::new()
-                .with_backend(LinuxBackendPolicy::AlsaOnly)
-                .with_drive_mode_override(DriveMode::Polling),
-        );
+        .with_linux(LinuxOutputOptions::new().with_backend(LinuxBackendPolicy::AlsaThenPulse));
 
     let mut stream = AudioOutputStream::create(&options)?;
-    let input = [0.0f32, 0.25, 0.5, 0.25];
-    let _written = stream.write_frames_f32(&input)?;
-    let _rendered = stream.pump_device_frames(64)?;
+    let _filled = stream.fill_from_synth(&mut synth, 1_024)?;
+    let _rendered = stream.pump_device_frames(256)?;
+
     let quota = AudioQuota::new();
-    encode_wav_pcm16_from_f32(stream.captured_device_samples(), 48_000, 2, &quota)
+    encode_synth_wav_pcm16(&mut synth, 4_410, &quota)
 }
 ```
 

@@ -49,3 +49,16 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
     system-call boundary UAPI `ioctl` numbers and layouts (`Linux-syscall-note`
     exception: `PVERSION`, `HW_REFINE`, `HW_PARAMS`, `PREPARE`, `START`, `DROP`,
     `PAUSE`, `RESUME`, `WRITEI_FRAMES`).
+- **Public Chiptune / DSP Acoustic Specifications (`dotrs-audio-synth`)**:
+  - Clean-room waveform synthesis using publicly documented acoustic formulas:
+    12-TET MIDI pitch conversion (`440 * 2^((n - 69) / 12)`), NTSC 2A03 APU
+    public hardware constants (1,789,773 Hz CPU clock, 16-step noise and DPCM
+    period tables, 15-bit LFSR feedback tap positions for long/short modes,
+    1-bit LSB-first delta modulation +/-2 stepping on a 7-bit counter, and the
+    resistor-ladder nonlinear DAC mixer approximation curves for Pulse and
+    Triangle/Noise/DPCM groups).
+  - Second-order polynomial PolyBLEP antialiasing correction formula as
+    published by Välimäki and Huovilainen (IEEE Signal Processing Magazine,
+    2007).
+  - No GPL, LGPL, AGPL, or MPL emulator or synthesizer source code was read,
+    referenced, or copied.

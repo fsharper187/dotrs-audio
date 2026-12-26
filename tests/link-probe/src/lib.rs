@@ -6,9 +6,10 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, LinuxBackendPolicy,
-    LinuxOutputOptions, OutputTarget, encode_wav_pcm16, is_alsa_output_implemented,
-    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
+    ActiveBackend, AudioOutputOptions, AudioOutputStream, AudioQuota, ChiptuneSynth, GateLength,
+    LinuxBackendPolicy, LinuxOutputOptions, Note, OutputTarget, Pitch, encode_synth_wav_pcm16,
+    encode_wav_pcm16, is_alsa_output_implemented, is_native_output_implemented,
+    is_pulse_output_implemented, is_wasapi_output_implemented, write_synth_wav_f32_file,
     write_wav_f32_file,
 };
 
@@ -68,6 +69,27 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     if let Ok(mut alsa_stream) = AudioOutputStream::create(&alsa_opts) {
         let _ = black_box(alsa_stream.active_backend());
         alsa_stream.close();
+    }
+    if let Ok(mut synth) = ChiptuneSynth::create(44_100, 1) {
+        let _ = black_box(
+            synth
+                .pulse1_mut()
+                .note_on(Pitch::note(Note::A4), GateLength::Frames(16)),
+        );
+        let mut frame = [0.0f32; 1];
+        let _ = black_box(synth.render_frames_f32(&mut frame));
+        if let Ok(mut mem_stream) = AudioOutputStream::create(&opts) {
+            let _ = black_box(mem_stream.fill_from_synth(&mut synth, 8));
+            mem_stream.close();
+        }
+        let quota = AudioQuota::new();
+        let _ = black_box(encode_synth_wav_pcm16(&mut synth, 4, &quota));
+        let _ = black_box(write_synth_wav_f32_file(
+            "__synth_probe__.wav",
+            &mut synth,
+            4,
+            &quota,
+        ));
     }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)

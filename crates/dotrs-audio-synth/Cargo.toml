@@ -1,0 +1,11 @@
+[package]
+name = "dotrs-audio-synth"
+version = "0.0.5"
+edition = "2024"
+license-file = "../../LICENSE"
+
+[features]
+default = []
+
+[dependencies]
+dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false }

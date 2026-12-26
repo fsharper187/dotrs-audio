@@ -10,6 +10,8 @@ mod test_options;
 mod test_pulse;
 mod test_ring;
 mod test_safety_stream;
+mod test_synth_stream;
+mod test_synth_voices;
 mod test_wasapi;
 mod test_wav;
 
@@ -165,6 +167,48 @@ fn suite_main() -> i32 {
     run_case(
         "Linux ALSA AlsaThenPulse 自動フォールバックおよび全ポリシー一貫性",
         test_alsa::test_alsa_then_pulse_and_consistency,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "シンセ音階・MIDI 決定論変換と異常パラメータ防御",
+        test_synth_voices::test_pitch_and_invalid_params,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "PulseVoice デューティ比・PolyBLEP・スイープ・エンベロープ・ゲート",
+        test_synth_voices::test_pulse_voice_properties,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "TriangleVoice 4-bit 量子化階段と脱クリック位相保持消音",
+        test_synth_voices::test_triangle_voice_quantization_and_declick,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "NoiseVoice 15-bit LFSR 長短周期と DpcmVoice 変換・クランプ・ループ",
+        test_synth_voices::test_noise_and_dpcm_voices,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "ChiptuneSynth 5ch 非線形/線形ミキサと 3 環境 0 ULP ダイジェスト",
+        test_synth_stream::test_mixer_5ch_and_zero_ulp_digest,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioOutputStream スピーカー直結ストリーミング（Memory/Hardware）",
+        test_synth_stream::test_stream_direct_synth_and_hardware,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "シンセ波形 WAV 一発書き出し・クォータ事前拒否・一時領域削除",
+        test_synth_stream::test_synth_wav_export_and_quota,
         &mut passed,
         &mut failed,
     );
