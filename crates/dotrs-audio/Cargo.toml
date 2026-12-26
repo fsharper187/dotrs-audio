@@ -1,0 +1,13 @@
+[package]
+name = "dotrs-audio"
+version = "0.0.1"
+edition = "2024"
+license-file = "../../LICENSE"
+
+[features]
+default = ["fs"]
+fs = ["dotrs-audio-core/fs"]
+
+[dependencies]
+dotrs-audio-core = { path = "../dotrs-audio-core", default-features = false }
+dotrs-audio-pal = { path = "../dotrs-audio-pal", default-features = false }

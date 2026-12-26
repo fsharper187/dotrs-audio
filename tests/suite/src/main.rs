@@ -1,0 +1,113 @@
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+#![windows_subsystem = "console"]
+
+extern crate alloc;
+
+mod test_options;
+mod test_ring;
+mod test_safety_stream;
+mod test_wav;
+
+use alloc::format;
+use alloc::string::String;
+use dotrs::System::Console;
+
+type TestFn = fn() -> Result<(), String>;
+
+fn run_case(name: &str, func: TestFn, passed: &mut usize, failed: &mut usize) {
+    match func() {
+        Ok(()) => {
+            *passed = passed.saturating_add(1);
+            Console::write_line(&format!("PASS: {name}"));
+        }
+        Err(reason) => {
+            *failed = failed.saturating_add(1);
+            Console::write_line(&format!("FAIL: {name}: {reason}"));
+        }
+    }
+}
+
+fn suite_main() -> i32 {
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+
+    run_case(
+        "2層オプション既定値・OS別ポリシー併記・駆動モード上書き",
+        test_options::test_two_layer_options,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "クォータ検証・不正レート/チャンネル/バッファ長拒否",
+        test_options::test_quota_and_invalid_inputs,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "PcmRingBuffer 1ch/2ch/4ch ラップアラウンド・境界・水位照会",
+        test_ring::test_ring_single_thread_modes,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "PcmRingBuffer SPSC マルチスレッド 50,000 フレーム連続送受信",
+        test_ring::test_ring_multithread_spsc,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "安全弁1: 44.1kHz/1ch -> 48kHz/2ch 決定論変換と固定ダイジェスト",
+        test_safety_stream::test_resampler_up_and_channel_map,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "安全弁1: 48kHz/2ch -> 44.1kHz/1ch 逆変換決定論ダイジェスト",
+        test_safety_stream::test_resampler_down_and_mixdown,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "安全弁2: 枯渇時脱クリック単調減衰とアンダーラン計測",
+        test_safety_stream::test_declick_underrun_decay,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "安全弁3: NaN/Inf/-0.0 無音化と過大振幅クランプ",
+        test_safety_stream::test_sanitize_and_clamp,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "安全弁4: デバイス不在・切断時の非パニック安全遷移",
+        test_safety_stream::test_device_fallback_and_disconnect,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV 16-bit LPCM 構造・ヘッダ・量子化・クォータ超過拒否",
+        test_wav::test_wav_pcm16_encode_and_quota,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV 32-bit IEEE Float 構造・fact チャンク・サニタイズ",
+        test_wav::test_wav_f32_encode_and_sanitize,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV ファイル書き出し・再読み込み一致・一時領域クリーンアップ",
+        test_wav::test_wav_file_roundtrip_tempdir,
+        &mut passed,
+        &mut failed,
+    );
+
+    Console::write_line(&format!("テスト集計: {passed} 件 PASS / {failed} 件 FAIL"));
+    if failed == 0 { 0 } else { 1 }
+}
+
+dotrs::entry!(suite_main);

@@ -1,0 +1,12 @@
+[package]
+name = "dotrs-audio-core"
+version = "0.0.1"
+edition = "2024"
+license-file = "../../LICENSE"
+
+[features]
+default = ["fs"]
+fs = ["dotrs/fs"]
+
+[dependencies]
+dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false }

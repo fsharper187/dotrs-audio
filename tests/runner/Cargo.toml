@@ -1,0 +1,16 @@
+[package]
+name = "dotrs-audio-runner"
+version = "0.0.1"
+edition = "2024"
+license-file = "../../LICENSE"
+
+[[bin]]
+name = "dotrs-audio-runner"
+path = "src/main.rs"
+harness = false
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false, features = ["standalone-runtime", "fs", "process"] }

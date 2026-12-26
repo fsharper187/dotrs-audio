@@ -1,0 +1,41 @@
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use core::hint::black_box;
+use dotrs::System::MathF;
+use dotrs_audio::{
+    AudioOutputOptions, AudioOutputStream, AudioQuota, OutputTarget, encode_wav_pcm16,
+    write_wav_f32_file,
+};
+
+#[used]
+static LINK_ANCHOR: extern "C" fn(usize) -> usize =
+    dotrs_audio_pal::dotrs_audio_cdylib_probe_anchor;
+
+#[panic_handler]
+fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+    let opts = AudioOutputOptions::new()
+        .with_sample_rate(44_100)
+        .with_channels(1)
+        .with_target(OutputTarget::Memory)
+        .with_simulated_device_format(48_000, 2);
+    if let Ok(mut stream) = AudioOutputStream::create(&opts) {
+        let wave = [MathF::sin(0.5f32)];
+        let _ = black_box(stream.write_frames_f32(&wave));
+        let _ = black_box(stream.pump_device_frames(4));
+        let quota = AudioQuota::new();
+        let pcm = [0i16, 16_384i16];
+        let _ = black_box(encode_wav_pcm16(&pcm, 48_000, 1, &quota));
+        let _ = black_box(write_wav_f32_file(
+            "__probe__.wav",
+            &wave,
+            48_000,
+            1,
+            &quota,
+        ));
+    }
+    let _ = black_box(LINK_ANCHOR(16));
+    dotrs::runtime::exit_process(101)
+}

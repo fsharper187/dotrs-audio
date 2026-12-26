@@ -1,0 +1,24 @@
+# THIRD-PARTY-NOTICES
+
+## Clean-Room Implementation Statement / クリーンルーム実装声明
+
+`dotrs-audio` is an independent, clean-room, Pure Safe Rust (`#![no_std]` with
+`alloc`, zero external crates.io dependencies) audio library built on top of the
+local `dotrs` standard library.
+
+- No external crates.io packages are used anywhere in the workspace.
+- No GPL, LGPL, AGPL, or MPL licensed code has been referenced, copied, or
+  included.
+
+`dotrs-audio` は、ローカルの `dotrs` 標準ライブラリを基盤とし、外部 crates.io
+依存ゼロ・`#![no_std]` + `alloc` で新規に書き起こしたクリーンルーム実装です。
+GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンスに属するコードの
+参照および混入は一切ありません。
+
+## Public Specifications Referenced / 参照した公開標準仕様
+
+- **RIFF WAVE Multimedia Programming Interface and Data Specifications 1.0**
+  (IBM / Microsoft): Chunk layout (`RIFF`, `WAVE`, `fmt `, `fact`, `data`) and
+  little-endian uncompressed PCM encoding.
+- **IETF RFC 2361** (*WAVE and AVI Codec Registries*): Format tags
+  `WAVE_FORMAT_PCM` (`0x0001`) and `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`).
