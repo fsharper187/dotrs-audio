@@ -15,6 +15,7 @@ pub use dotrs_audio_core::{
 pub use dotrs_audio_core::{
     write_wav_f32_file, write_wav_pcm16_file, write_wav_pcm16_from_f32_file,
 };
+pub use dotrs_audio_pal::is_native_output_implemented;
 pub use stream::{AudioOutputStream, StreamState};
 
 pub mod stream;

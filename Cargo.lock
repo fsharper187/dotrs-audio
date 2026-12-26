@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "dotrs-audio"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "dotrs-audio-core",
  "dotrs-audio-pal",
@@ -28,14 +28,14 @@ dependencies = [
 
 [[package]]
 name = "dotrs-audio-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "dotrs",
 ]
 
 [[package]]
 name = "dotrs-audio-link-probe"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "dotrs",
  "dotrs-audio",
@@ -44,18 +44,18 @@ dependencies = [
 
 [[package]]
 name = "dotrs-audio-pal"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "dotrs-audio-runner"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "dotrs",
 ]
 
 [[package]]
 name = "dotrs-audio-test-suite"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "dotrs",
  "dotrs-audio",

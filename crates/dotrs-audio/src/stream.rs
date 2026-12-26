@@ -1,13 +1,17 @@
+use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use dotrs_audio_core::{
-    AudioError, AudioErrorKind, AudioOutputOptions, DeclickAttenuator, DeviceFallbackPolicy,
-    DriveMode, LinuxBackendPolicy, OutputTarget, PcmFormat, PcmRingBuffer, SampleFormat, ShareMode,
-    StreamingResampler, map_frame_channels, sanitize_samples_f32,
+    AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
+    DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, OutputTarget, PcmFormat, PcmRingBuffer,
+    SampleFormat, ShareMode, StreamingResampler, map_frame_channels, sanitize_samples_f32,
 };
 use dotrs_audio_pal::{
-    PalDriveMode, PalError, PalHardwareConfig, PalLinuxBackendPolicy, PalSampleFormat,
-    PalShareMode, PalSink, PalStreamFormat,
+    PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig,
+    PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalSink, PalSourceFactory,
+    PalStreamFormat,
 };
 
 const PUMP_CHUNK_FRAMES: usize = 512;
@@ -19,6 +23,12 @@ pub enum StreamState {
     Paused,
     Disconnected,
     Closed,
+}
+
+impl StreamState {
+    /// 再生中状態（`StreamState::Running` と同一値）です。
+    #[allow(non_upper_case_globals)]
+    pub const Playing: Self = Self::Running;
 }
 
 const fn to_pal_drive_mode(mode: DriveMode) -> PalDriveMode {
@@ -57,7 +67,95 @@ const fn map_pal_error(err: PalError) -> AudioError {
         PalError::BackendUnavailable => AudioError::from_kind(AudioErrorKind::BackendUnavailable),
         PalError::DeviceUnavailable => AudioError::from_kind(AudioErrorKind::DeviceUnavailable),
         PalError::InvalidConfig => AudioError::from_kind(AudioErrorKind::InvalidSampleRate),
+        PalError::QuotaExceeded => AudioError::from_kind(AudioErrorKind::QuotaExceeded),
         PalError::StreamDisconnected => AudioError::from_kind(AudioErrorKind::StreamDisconnected),
+        PalError::UnsupportedFormat => AudioError::from_kind(AudioErrorKind::UnsupportedFormat),
+    }
+}
+
+const fn is_non_fallback_config_error(err: PalError) -> bool {
+    matches!(
+        err,
+        PalError::UnsupportedFormat | PalError::InvalidConfig | PalError::QuotaExceeded
+    )
+}
+
+/// 事前確保済みワークバッファを持つ安全弁 1〜3 統合レンダーパイプラインです。
+struct RenderPipeline {
+    device_channels: usize,
+    ring: Arc<PcmRingBuffer>,
+    resampler: StreamingResampler,
+    declick: DeclickAttenuator,
+    underrun_counter: Arc<AtomicU64>,
+    src_frame_buf: Vec<f32>,
+    mapped_frame_buf: Vec<f32>,
+}
+
+impl RenderPipeline {
+    fn create(
+        app_format: PcmFormat,
+        device_format: PcmFormat,
+        quota: &AudioQuota,
+        declick_decay_frames: usize,
+        ring: Arc<PcmRingBuffer>,
+        underrun_counter: Arc<AtomicU64>,
+    ) -> Result<Self, AudioError> {
+        let resampler = StreamingResampler::create_with_quota(
+            app_format.sample_rate(),
+            device_format.sample_rate(),
+            device_format.channels(),
+            quota,
+        )?;
+        let app_ch = app_format.channels() as usize;
+        let dev_ch = device_format.channels() as usize;
+        Ok(Self {
+            device_channels: dev_ch,
+            ring,
+            resampler,
+            declick: DeclickAttenuator::new(dev_ch, declick_decay_frames),
+            underrun_counter,
+            src_frame_buf: vec![f32::from_bits(0); app_ch],
+            mapped_frame_buf: vec![f32::from_bits(0); dev_ch],
+        })
+    }
+
+    fn render_into(&mut self, out_interleaved: &mut [f32]) {
+        if self.device_channels == 0 {
+            for sample in out_interleaved.iter_mut() {
+                *sample = f32::from_bits(0);
+            }
+            return;
+        }
+        for out_frame in out_interleaved.chunks_exact_mut(self.device_channels) {
+            let ring = &self.ring;
+            let src_buf = &mut self.src_frame_buf;
+            let mapped_buf = &mut self.mapped_frame_buf;
+            let got = self.resampler.next_frame(out_frame, |dst_device_frame| {
+                let read = ring.read_frames_f32(src_buf);
+                if read == 0 {
+                    return false;
+                }
+                map_frame_channels(src_buf, mapped_buf);
+                dst_device_frame.copy_from_slice(mapped_buf);
+                true
+            });
+
+            if got {
+                sanitize_samples_f32(out_frame);
+                self.declick.observe_active_frame(out_frame);
+            } else {
+                self.declick.fill_underrun_frame(out_frame);
+                sanitize_samples_f32(out_frame);
+            }
+        }
+        self.underrun_counter
+            .store(self.declick.underrun_frames(), Ordering::Release);
+    }
+}
+
+impl PalFrameSource for RenderPipeline {
+    fn render_frames_f32(&mut self, out_interleaved: &mut [f32]) {
+        self.render_into(out_interleaved);
     }
 }
 
@@ -65,16 +163,17 @@ const fn map_pal_error(err: PalError) -> AudioError {
 pub struct AudioOutputStream {
     app_format: PcmFormat,
     device_format: PcmFormat,
+    quota: AudioQuota,
+    declick_decay_frames: usize,
     active_target: OutputTarget,
     fallback_policy: DeviceFallbackPolicy,
     fallback_active: bool,
     state: StreamState,
-    ring: PcmRingBuffer,
-    resampler: StreamingResampler,
-    declick: DeclickAttenuator,
+    ring_capacity_frames: usize,
+    ring: Arc<PcmRingBuffer>,
+    underrun_counter: Arc<AtomicU64>,
+    local_pipeline: Option<RenderPipeline>,
     sink: PalSink,
-    src_frame_buf: Vec<f32>,
-    mapped_frame_buf: Vec<f32>,
     device_chunk_buf: Vec<f32>,
 }
 
@@ -92,49 +191,133 @@ impl AudioOutputStream {
             Some(pair) => pair,
             None => (app_format.sample_rate(), app_format.channels()),
         };
-        let device_format =
+        let initial_device_format =
             PcmFormat::create_with_quota(dev_rate, dev_channels, SampleFormat::F32, &quota)?;
-        let ring = PcmRingBuffer::create_with_quota(
+        let ring = Arc::new(PcmRingBuffer::create_with_quota(
             app_format.channels(),
             options.buffer_frames(),
             &quota,
-        )?;
-        let resampler = StreamingResampler::create_with_quota(
-            app_format.sample_rate(),
-            device_format.sample_rate(),
-            device_format.channels(),
-            &quota,
-        )?;
-
-        let pal_fmt = to_pal_format(device_format);
+        )?);
+        let ring_capacity_frames = ring.capacity_frames();
+        let underrun_counter = Arc::new(AtomicU64::new(0));
+        let declick_decay_frames = options.declick_decay_frames();
         let fallback_policy = options.fallback_policy();
-        let (sink, active_target, fallback_active) = match options.target() {
-            OutputTarget::Memory => (PalSink::new_memory(pal_fmt), OutputTarget::Memory, false),
-            OutputTarget::Null => (PalSink::new_null(pal_fmt), OutputTarget::Null, false),
-            OutputTarget::Hardware => {
-                let effective_drive = options.windows().effective_drive_mode(options.drive_mode());
-                let _linux_drive = options.linux().effective_drive_mode(options.drive_mode());
-                let _win_backend = options.windows().backend();
-                let hw_cfg = PalHardwareConfig::new(
-                    pal_fmt,
-                    ring.capacity_frames(),
-                    to_pal_drive_mode(effective_drive),
-                    to_pal_share_mode(options.windows().share_mode()),
-                    to_pal_linux_policy(options.linux().backend()),
-                );
-                match PalSink::open_hardware(&hw_cfg) {
-                    Ok(hw_sink) => (hw_sink, OutputTarget::Hardware, false),
-                    Err(err) => match fallback_policy {
-                        DeviceFallbackPolicy::ReturnError => return Err(map_pal_error(err)),
-                        DeviceFallbackPolicy::FallbackToNull => {
-                            (PalSink::new_null(pal_fmt), OutputTarget::Null, true)
-                        }
-                    },
-                }
-            }
-        };
+        let initial_pal_fmt = to_pal_format(initial_device_format);
 
-        let app_ch = app_format.channels() as usize;
+        let (sink, device_format, local_pipeline, active_target, fallback_active) =
+            match options.target() {
+                OutputTarget::Memory => {
+                    let pipe = RenderPipeline::create(
+                        app_format,
+                        initial_device_format,
+                        &quota,
+                        declick_decay_frames,
+                        Arc::clone(&ring),
+                        Arc::clone(&underrun_counter),
+                    )?;
+                    (
+                        PalSink::new_memory(initial_pal_fmt),
+                        initial_device_format,
+                        Some(pipe),
+                        OutputTarget::Memory,
+                        false,
+                    )
+                }
+                OutputTarget::Null => {
+                    let pipe = RenderPipeline::create(
+                        app_format,
+                        initial_device_format,
+                        &quota,
+                        declick_decay_frames,
+                        Arc::clone(&ring),
+                        Arc::clone(&underrun_counter),
+                    )?;
+                    (
+                        PalSink::new_null(initial_pal_fmt),
+                        initial_device_format,
+                        Some(pipe),
+                        OutputTarget::Null,
+                        false,
+                    )
+                }
+                OutputTarget::Hardware => {
+                    let effective_drive = options.effective_windows_drive_mode();
+                    let _linux_drive = options.effective_linux_drive_mode();
+                    let _win_backend = options.windows().backend();
+                    let hw_cfg = PalHardwareConfig::new(
+                        initial_pal_fmt,
+                        ring.capacity_frames(),
+                        to_pal_drive_mode(effective_drive),
+                        to_pal_share_mode(options.windows().share_mode()),
+                        to_pal_linux_policy(options.linux().backend()),
+                    )
+                    .with_quota_limits(quota.max_sample_rate(), quota.max_channels());
+
+                    let factory_ring = Arc::clone(&ring);
+                    let factory_underrun = Arc::clone(&underrun_counter);
+                    let factory_quota = quota;
+                    let factory: PalSourceFactory = Box::new(move |actual_pal_fmt| {
+                        let actual_fmt = PcmFormat::create_with_quota(
+                            actual_pal_fmt.sample_rate(),
+                            actual_pal_fmt.channels(),
+                            SampleFormat::F32,
+                            &factory_quota,
+                        )
+                        .map_err(|_| PalError::QuotaExceeded)?;
+                        let pipe = RenderPipeline::create(
+                            app_format,
+                            actual_fmt,
+                            &factory_quota,
+                            declick_decay_frames,
+                            factory_ring,
+                            factory_underrun,
+                        )
+                        .map_err(|_| PalError::InvalidConfig)?;
+                        Ok(Box::new(pipe) as Box<dyn PalFrameSource>)
+                    });
+
+                    match PalSink::open_hardware_with_source(&hw_cfg, factory) {
+                        Ok(hw_sink) => {
+                            let actual_pal = hw_sink.format();
+                            let actual_fmt = PcmFormat::create_with_quota(
+                                actual_pal.sample_rate(),
+                                actual_pal.channels(),
+                                SampleFormat::F32,
+                                &quota,
+                            )?;
+                            (hw_sink, actual_fmt, None, OutputTarget::Hardware, false)
+                        }
+                        Err(err) => {
+                            if is_non_fallback_config_error(err) {
+                                return Err(map_pal_error(err));
+                            }
+                            match fallback_policy {
+                                DeviceFallbackPolicy::ReturnError => {
+                                    return Err(map_pal_error(err));
+                                }
+                                DeviceFallbackPolicy::FallbackToNull => {
+                                    let pipe = RenderPipeline::create(
+                                        app_format,
+                                        initial_device_format,
+                                        &quota,
+                                        declick_decay_frames,
+                                        Arc::clone(&ring),
+                                        Arc::clone(&underrun_counter),
+                                    )?;
+                                    (
+                                        PalSink::new_null(initial_pal_fmt),
+                                        initial_device_format,
+                                        Some(pipe),
+                                        OutputTarget::Null,
+                                        true,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
         let dev_ch = device_format.channels() as usize;
         let chunk_samples = PUMP_CHUNK_FRAMES
             .checked_mul(dev_ch)
@@ -143,21 +326,64 @@ impl AudioOutputStream {
         Ok(Self {
             app_format,
             device_format,
+            quota,
+            declick_decay_frames,
             active_target,
             fallback_policy,
             fallback_active,
             state: StreamState::Running,
+            ring_capacity_frames,
             ring,
-            resampler,
-            declick: DeclickAttenuator::new(dev_ch, options.declick_decay_frames()),
+            underrun_counter,
+            local_pipeline,
             sink,
-            src_frame_buf: vec![f32::from_bits(0); app_ch],
-            mapped_frame_buf: vec![f32::from_bits(0); dev_ch],
             device_chunk_buf: vec![f32::from_bits(0); chunk_samples],
         })
     }
 
-    fn ensure_writable(&self) -> Result<(), AudioError> {
+    fn apply_disconnect(&mut self) {
+        if self.state == StreamState::Closed {
+            return;
+        }
+        match self.fallback_policy {
+            DeviceFallbackPolicy::ReturnError => {
+                self.state = StreamState::Disconnected;
+                self.sink.close();
+            }
+            DeviceFallbackPolicy::FallbackToNull => {
+                let prev_rendered = self.sink.rendered_frames();
+                self.sink.close();
+                let pal_fmt = to_pal_format(self.device_format);
+                self.sink = PalSink::new_null_with_rendered(pal_fmt, prev_rendered);
+                if self.local_pipeline.is_none() {
+                    self.local_pipeline = RenderPipeline::create(
+                        self.app_format,
+                        self.device_format,
+                        &self.quota,
+                        self.declick_decay_frames,
+                        Arc::clone(&self.ring),
+                        Arc::clone(&self.underrun_counter),
+                    )
+                    .ok();
+                }
+                self.active_target = OutputTarget::Null;
+                self.fallback_active = true;
+                self.state = StreamState::Running;
+            }
+        }
+    }
+
+    fn sync_hardware_disconnect(&mut self) {
+        if self.active_target == OutputTarget::Hardware
+            && self.state != StreamState::Closed
+            && self.sink.status() == PalBackendStatus::Disconnected
+        {
+            self.apply_disconnect();
+        }
+    }
+
+    fn ensure_writable(&mut self) -> Result<(), AudioError> {
+        self.sync_hardware_disconnect();
         match self.state {
             StreamState::Running | StreamState::Paused => Ok(()),
             StreamState::Disconnected => {
@@ -189,6 +415,7 @@ impl AudioOutputStream {
 
     /// デバイス側指定フレーム数を安全弁 1〜3 を通して PAL シンクへ送出します。
     pub fn pump_device_frames(&mut self, device_frames: usize) -> Result<usize, AudioError> {
+        self.sync_hardware_disconnect();
         match self.state {
             StreamState::Running => {}
             StreamState::Paused => return Ok(0),
@@ -199,9 +426,15 @@ impl AudioOutputStream {
                 return Err(AudioError::from_kind(AudioErrorKind::StreamClosed));
             }
         }
+        if self.active_target == OutputTarget::Hardware {
+            return Ok(0);
+        }
         if device_frames == 0 {
             return Ok(0);
         }
+        let Some(pipeline) = self.local_pipeline.as_mut() else {
+            return Ok(0);
+        };
 
         let dev_ch = self.device_format.channels() as usize;
         let mut remaining = device_frames;
@@ -214,28 +447,7 @@ impl AudioOutputStream {
                 return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
             };
 
-            for out_frame in chunk_slice.chunks_exact_mut(dev_ch) {
-                let ring = &self.ring;
-                let src_buf = &mut self.src_frame_buf;
-                let mapped_buf = &mut self.mapped_frame_buf;
-                let got = self.resampler.next_frame(out_frame, |dst_device_frame| {
-                    let read = ring.read_frames_f32(src_buf);
-                    if read == 0 {
-                        return false;
-                    }
-                    map_frame_channels(src_buf, mapped_buf);
-                    dst_device_frame.copy_from_slice(mapped_buf);
-                    true
-                });
-
-                if got {
-                    sanitize_samples_f32(out_frame);
-                    self.declick.observe_active_frame(out_frame);
-                } else {
-                    self.declick.fill_underrun_frame(out_frame);
-                    sanitize_samples_f32(out_frame);
-                }
-            }
+            pipeline.render_into(chunk_slice);
 
             let written = self
                 .sink
@@ -269,21 +481,36 @@ impl AudioOutputStream {
     }
 
     /// 現在のストリーム状態を返します。
-    pub const fn state(&self) -> StreamState {
+    pub fn state(&self) -> StreamState {
+        if self.active_target == OutputTarget::Hardware
+            && self.state != StreamState::Closed
+            && self.sink.status() == PalBackendStatus::Disconnected
+            && self.fallback_policy == DeviceFallbackPolicy::ReturnError
+        {
+            return StreamState::Disconnected;
+        }
         self.state
     }
 
     /// ストリームを一時停止します。
     pub fn pause(&mut self) {
+        self.sync_hardware_disconnect();
         if self.state == StreamState::Running {
             self.state = StreamState::Paused;
+            self.sink.pause();
+            self.sync_hardware_disconnect();
         }
     }
 
     /// 一時停止中のストリームを再開します。
     pub fn resume(&mut self) {
+        self.sync_hardware_disconnect();
         if self.state == StreamState::Paused {
-            self.state = StreamState::Running;
+            self.sink.resume();
+            self.sync_hardware_disconnect();
+            if self.state == StreamState::Paused {
+                self.state = StreamState::Running;
+            }
         }
     }
 
@@ -295,21 +522,7 @@ impl AudioOutputStream {
 
     /// 再生中のデバイス切断イベントを模擬し、安全弁 4 に基づいて遷移します。
     pub fn simulate_disconnect(&mut self) {
-        if self.state == StreamState::Closed {
-            return;
-        }
-        match self.fallback_policy {
-            DeviceFallbackPolicy::ReturnError => {
-                self.state = StreamState::Disconnected;
-                self.sink.close();
-            }
-            DeviceFallbackPolicy::FallbackToNull => {
-                let pal_fmt = to_pal_format(self.device_format);
-                self.sink = PalSink::new_null(pal_fmt);
-                self.active_target = OutputTarget::Null;
-                self.fallback_active = true;
-            }
-        }
+        self.apply_disconnect();
     }
 
     /// リングバッファ内に滞留しているフレーム数を返します。
@@ -324,7 +537,7 @@ impl AudioOutputStream {
 
     /// リングバッファの総容量フレーム数を返します。
     pub const fn buffer_capacity_frames(&self) -> usize {
-        self.ring.capacity_frames()
+        self.ring_capacity_frames
     }
 
     /// リングバッファの充填率（`0.0..=1.0`）を返します。
@@ -333,13 +546,13 @@ impl AudioOutputStream {
     }
 
     /// PAL シンクへ送出済みの累計デバイスフレーム数を返します。
-    pub const fn rendered_device_frames(&self) -> u64 {
+    pub fn rendered_device_frames(&self) -> u64 {
         self.sink.rendered_frames()
     }
 
     /// 累計アンダーラン（枯渇）デバイスフレーム数を返します。
-    pub const fn underrun_frames(&self) -> u64 {
-        self.declick.underrun_frames()
+    pub fn underrun_frames(&self) -> u64 {
+        self.underrun_counter.load(Ordering::Acquire)
     }
 
     /// Memory シンクで捕捉されたデバイス側サンプル列を返します。
@@ -350,5 +563,13 @@ impl AudioOutputStream {
     /// Memory シンクで捕捉されたデバイス側サンプル列を取り出して空にします。
     pub fn take_captured_device_samples(&mut self) -> Vec<f32> {
         self.sink.take_captured_samples()
+    }
+}
+
+impl Drop for AudioOutputStream {
+    fn drop(&mut self) {
+        if self.state != StreamState::Closed {
+            self.close();
+        }
     }
 }

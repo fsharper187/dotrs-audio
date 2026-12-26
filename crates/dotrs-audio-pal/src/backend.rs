@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 #[cfg(target_os = "linux")]
@@ -5,11 +6,25 @@ use crate::linux;
 #[cfg(windows)]
 use crate::windows;
 
+/// 現在のターゲット OS でネイティブ出力バックエンドが実装済みかどうかを返します。
+pub const fn is_native_output_implemented() -> bool {
+    #[cfg(windows)]
+    {
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// プラットフォーム抽象層のサンプル形式です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PalSampleFormat {
     F32,
     I16,
+    I24,
+    I32,
 }
 
 /// プラットフォーム抽象層のストリーム形式です。
@@ -77,6 +92,20 @@ pub enum PalLinuxBackendPolicy {
     AlsaOnly,
 }
 
+/// バックエンド側の稼働状態です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PalBackendStatus {
+    Running,
+    Paused,
+    Disconnected,
+    Closed,
+}
+
+/// 既定の上限サンプルレート（Hz）です。
+const DEFAULT_MAX_SAMPLE_RATE: u32 = 384_000;
+/// 既定の上限チャンネル数です。
+const DEFAULT_MAX_CHANNELS: u16 = 8;
+
 /// ハードウェア出力オープン設定です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PalHardwareConfig {
@@ -85,6 +114,8 @@ pub struct PalHardwareConfig {
     drive_mode: PalDriveMode,
     share_mode: PalShareMode,
     linux_policy: PalLinuxBackendPolicy,
+    max_sample_rate: u32,
+    max_channels: u16,
 }
 
 impl PalHardwareConfig {
@@ -102,7 +133,16 @@ impl PalHardwareConfig {
             drive_mode,
             share_mode,
             linux_policy,
+            max_sample_rate: DEFAULT_MAX_SAMPLE_RATE,
+            max_channels: DEFAULT_MAX_CHANNELS,
         }
+    }
+
+    /// デバイス確定時の許容上限クォータを設定します。
+    pub const fn with_quota_limits(mut self, max_sample_rate: u32, max_channels: u16) -> Self {
+        self.max_sample_rate = max_sample_rate;
+        self.max_channels = max_channels;
+        self
     }
 
     /// 要求ストリーム形式を返します。
@@ -129,6 +169,16 @@ impl PalHardwareConfig {
     pub const fn linux_policy(&self) -> PalLinuxBackendPolicy {
         self.linux_policy
     }
+
+    /// デバイス側サンプルレート上限（Hz）を返します。
+    pub const fn max_sample_rate(&self) -> u32 {
+        self.max_sample_rate
+    }
+
+    /// デバイス側チャンネル数上限を返します。
+    pub const fn max_channels(&self) -> u16 {
+        self.max_channels
+    }
 }
 
 /// プラットフォーム抽象層のエラー種別です。
@@ -137,23 +187,53 @@ pub enum PalError {
     BackendUnavailable,
     DeviceUnavailable,
     InvalidConfig,
+    QuotaExceeded,
     StreamDisconnected,
+    UnsupportedFormat,
+}
+
+/// 非同期ハードウェアワーカースレッドから呼び出されるフレーム供給元トレイトです。
+pub trait PalFrameSource: Send + 'static {
+    /// 事前確保されたインターリーブ `f32` 出力バッファをインプレースで埋めます。
+    fn render_frames_f32(&mut self, out_interleaved: &mut [f32]);
+}
+
+/// 実機確定フォーマットを受け取り、フレーム供給元を構築するファクトリ型です。
+pub type PalSourceFactory =
+    Box<dyn FnOnce(PalStreamFormat) -> Result<Box<dyn PalFrameSource>, PalError> + Send + 'static>;
+
+struct SilenceFrameSource;
+
+impl PalFrameSource for SilenceFrameSource {
+    fn render_frames_f32(&mut self, out_interleaved: &mut [f32]) {
+        for sample in out_interleaved.iter_mut() {
+            *sample = f32::from_bits(0);
+        }
+    }
 }
 
 /// 出力を破棄しつつフレーム数だけ計測する Null シンクです。
 pub struct NullPalSink {
     format: PalStreamFormat,
     rendered_frames: u64,
-    closed: bool,
+    status: PalBackendStatus,
 }
 
 impl NullPalSink {
     /// 新しい Null シンクを構築します。
     pub const fn new(format: PalStreamFormat) -> Self {
+        Self::with_initial_rendered_frames(format, 0)
+    }
+
+    /// 累計レンダリング済みフレーム数を引き継いで Null シンクを構築します。
+    pub const fn with_initial_rendered_frames(
+        format: PalStreamFormat,
+        rendered_frames: u64,
+    ) -> Self {
         Self {
             format,
-            rendered_frames: 0,
-            closed: false,
+            rendered_frames,
+            status: PalBackendStatus::Running,
         }
     }
 
@@ -162,10 +242,18 @@ impl NullPalSink {
         self.format
     }
 
+    /// 現在の稼働状態を返します。
+    pub const fn status(&self) -> PalBackendStatus {
+        self.status
+    }
+
     /// インターリーブ `f32` フレームを破棄しつつ累計フレーム数を加算します。
     pub fn write_interleaved_f32(&mut self, samples: &[f32]) -> Result<usize, PalError> {
-        if self.closed {
+        if self.status == PalBackendStatus::Closed {
             return Err(PalError::StreamDisconnected);
+        }
+        if self.status == PalBackendStatus::Paused {
+            return Ok(0);
         }
         let ch = self.format.channels() as usize;
         if ch == 0 {
@@ -181,9 +269,23 @@ impl NullPalSink {
         self.rendered_frames
     }
 
+    /// シンクを一時停止状態にします。
+    pub fn pause(&mut self) {
+        if self.status == PalBackendStatus::Running {
+            self.status = PalBackendStatus::Paused;
+        }
+    }
+
+    /// シンクを再開状態にします。
+    pub fn resume(&mut self) {
+        if self.status == PalBackendStatus::Paused {
+            self.status = PalBackendStatus::Running;
+        }
+    }
+
     /// シンクを閉じます。
     pub fn close(&mut self) {
-        self.closed = true;
+        self.status = PalBackendStatus::Closed;
     }
 }
 
@@ -192,7 +294,7 @@ pub struct MemoryPalSink {
     format: PalStreamFormat,
     rendered_frames: u64,
     captured: Vec<f32>,
-    closed: bool,
+    status: PalBackendStatus,
 }
 
 impl MemoryPalSink {
@@ -202,7 +304,7 @@ impl MemoryPalSink {
             format,
             rendered_frames: 0,
             captured: Vec::new(),
-            closed: false,
+            status: PalBackendStatus::Running,
         }
     }
 
@@ -211,10 +313,18 @@ impl MemoryPalSink {
         self.format
     }
 
+    /// 現在の稼働状態を返します。
+    pub const fn status(&self) -> PalBackendStatus {
+        self.status
+    }
+
     /// インターリーブ `f32` フレームを捕捉バッファへ追記します。
     pub fn write_interleaved_f32(&mut self, samples: &[f32]) -> Result<usize, PalError> {
-        if self.closed {
+        if self.status == PalBackendStatus::Closed {
             return Err(PalError::StreamDisconnected);
+        }
+        if self.status == PalBackendStatus::Paused {
+            return Ok(0);
         }
         let ch = self.format.channels() as usize;
         if ch == 0 {
@@ -249,9 +359,23 @@ impl MemoryPalSink {
         self.captured.clear();
     }
 
+    /// シンクを一時停止状態にします。
+    pub fn pause(&mut self) {
+        if self.status == PalBackendStatus::Running {
+            self.status = PalBackendStatus::Paused;
+        }
+    }
+
+    /// シンクを再開状態にします。
+    pub fn resume(&mut self) {
+        if self.status == PalBackendStatus::Paused {
+            self.status = PalBackendStatus::Running;
+        }
+    }
+
     /// シンクを閉じます。
     pub fn close(&mut self) {
-        self.closed = true;
+        self.status = PalBackendStatus::Closed;
     }
 }
 
@@ -266,21 +390,32 @@ pub enum PalSink {
 }
 
 impl PalSink {
-    /// ハードウェア出力シンクを開きます（v0.0.1 ではスタブのため `BackendUnavailable` を返します）。
-    pub fn open_hardware(config: &PalHardwareConfig) -> Result<Self, PalError> {
+    /// 実機確定フォーマット向けファクトリを受け取りハードウェア出力シンクを開きます。
+    pub fn open_hardware_with_source(
+        config: &PalHardwareConfig,
+        build_source: PalSourceFactory,
+    ) -> Result<Self, PalError> {
         #[cfg(windows)]
         {
-            return windows::open_hardware_sink(config).map(Self::Windows);
+            return windows::open_hardware_sink_with_source(config, build_source)
+                .map(Self::Windows);
         }
         #[cfg(target_os = "linux")]
         {
-            return linux::open_hardware_sink(config).map(Self::Linux);
+            return linux::open_hardware_sink_with_source(config, build_source).map(Self::Linux);
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         {
-            let _ = config;
+            let _ = (config, build_source);
             Err(PalError::BackendUnavailable)
         }
+    }
+
+    /// 無音供給元を用いてハードウェア出力シンクを開きます。
+    pub fn open_hardware(config: &PalHardwareConfig) -> Result<Self, PalError> {
+        let factory: PalSourceFactory =
+            Box::new(|_actual_fmt| Ok(Box::new(SilenceFrameSource) as Box<dyn PalFrameSource>));
+        Self::open_hardware_with_source(config, factory)
     }
 
     /// Memory シンクを構築します。
@@ -291,6 +426,14 @@ impl PalSink {
     /// Null シンクを構築します。
     pub const fn new_null(format: PalStreamFormat) -> Self {
         Self::Null(NullPalSink::new(format))
+    }
+
+    /// 累計レンダリング済みフレーム数を引き継いだ Null シンクを構築します。
+    pub const fn new_null_with_rendered(format: PalStreamFormat, rendered_frames: u64) -> Self {
+        Self::Null(NullPalSink::with_initial_rendered_frames(
+            format,
+            rendered_frames,
+        ))
     }
 
     /// 現在の出力ターゲット種別を返します。
@@ -317,6 +460,18 @@ impl PalSink {
         }
     }
 
+    /// 現在のバックエンド稼働状態を返します。
+    pub fn status(&self) -> PalBackendStatus {
+        match self {
+            Self::Memory(s) => s.status(),
+            Self::Null(s) => s.status(),
+            #[cfg(windows)]
+            Self::Windows(s) => s.status(),
+            #[cfg(target_os = "linux")]
+            Self::Linux(s) => s.status(),
+        }
+    }
+
     /// インターリーブ `f32` フレームを書き込みます。
     pub fn write_interleaved_f32(&mut self, samples: &[f32]) -> Result<usize, PalError> {
         match self {
@@ -330,7 +485,7 @@ impl PalSink {
     }
 
     /// 累計レンダリング済みフレーム数を返します。
-    pub const fn rendered_frames(&self) -> u64 {
+    pub fn rendered_frames(&self) -> u64 {
         match self {
             Self::Memory(s) => s.rendered_frames(),
             Self::Null(s) => s.rendered_frames(),
@@ -362,6 +517,30 @@ impl PalSink {
             Self::Windows(_) => Vec::new(),
             #[cfg(target_os = "linux")]
             Self::Linux(_) => Vec::new(),
+        }
+    }
+
+    /// シンクを一時停止します。
+    pub fn pause(&mut self) {
+        match self {
+            Self::Memory(s) => s.pause(),
+            Self::Null(s) => s.pause(),
+            #[cfg(windows)]
+            Self::Windows(s) => s.pause(),
+            #[cfg(target_os = "linux")]
+            Self::Linux(s) => s.pause(),
+        }
+    }
+
+    /// シンクを再開します。
+    pub fn resume(&mut self) {
+        match self {
+            Self::Memory(s) => s.resume(),
+            Self::Null(s) => s.resume(),
+            #[cfg(windows)]
+            Self::Windows(s) => s.resume(),
+            #[cfg(target_os = "linux")]
+            Self::Linux(s) => s.resume(),
         }
     }
 

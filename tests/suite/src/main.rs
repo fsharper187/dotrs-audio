@@ -8,6 +8,7 @@ extern crate alloc;
 mod test_options;
 mod test_ring;
 mod test_safety_stream;
+mod test_wasapi;
 mod test_wav;
 
 use alloc::format;
@@ -102,6 +103,24 @@ fn suite_main() -> i32 {
     run_case(
         "WAV ファイル書き出し・再読み込み一致・一時領域クリーンアップ",
         test_wav::test_wav_file_roundtrip_tempdir,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI/PAL ネイティブ実装判定・排他モード拒否・未実装環境退避",
+        test_wasapi::test_native_flag_and_exclusive_rejection,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI EventAsync 共有モード実機駆動・44.1kHz/1ch 自動適合・一時停止/再開",
+        test_wasapi::test_wasapi_event_async_and_pause_resume,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI Polling 駆動（OS 個別上書き）と切断時退避（ReturnError/FallbackToNull）",
+        test_wasapi::test_wasapi_polling_and_disconnect_fallback,
         &mut passed,
         &mut failed,
     );

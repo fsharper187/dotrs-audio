@@ -22,3 +22,8 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   little-endian uncompressed PCM encoding.
 - **IETF RFC 2361** (*WAVE and AVI Codec Registries*): Format tags
   `WAVE_FORMAT_PCM` (`0x0001`) and `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`).
+- **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
+  Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`,
+  `IMMDevice`, `IAudioClient`, and `IAudioRenderClient`, plus
+  `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` (18-byte base and 40-byte extensible
+  layouts, `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).

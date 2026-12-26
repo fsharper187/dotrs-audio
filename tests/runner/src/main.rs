@@ -239,7 +239,7 @@ fn parse_readelf_needed(output: &str) -> Vec<String> {
     libs
 }
 
-fn check_forbidden_libs(label: &str, libs: &[String]) -> Result<(), String> {
+fn check_forbidden_libs(label: &str, libs: &[String], is_windows: bool) -> Result<(), String> {
     if libs.is_empty() {
         return Err(format!(
             "[{label}] link-probe のインポートライブラリが 0 件でした"
@@ -263,6 +263,31 @@ fn check_forbidden_libs(label: &str, libs: &[String]) -> Result<(), String> {
         return Err(format!(
             "[{label}] 禁止ライブラリリンクが検出されました: {}",
             violations.join(", ")
+        ));
+    }
+    if is_windows {
+        let mut unexpected: Vec<String> = Vec::new();
+        let mut has_ole32 = false;
+        for lib in libs {
+            if lib.eq_ignore_ascii_case("ole32.dll") {
+                has_ole32 = true;
+            } else if !lib.eq_ignore_ascii_case("kernel32.dll") {
+                unexpected.push(lib.clone());
+            }
+        }
+        if !unexpected.is_empty() {
+            return Err(format!(
+                "[{label}] 許可外 Windows DLL インポートが検出されました: {}",
+                unexpected.join(", ")
+            ));
+        }
+        if !has_ole32 {
+            return Err(format!(
+                "[{label}] WASAPI COM 用の ole32.dll インポートが見つかりません（DCE 除去の疑い）"
+            ));
+        }
+        Console::write_line(&format!(
+            "[{label}] [PASS] Windows DLL 最小リンク監査: KERNEL32.dll / ole32.dll のみ"
         ));
     }
     Console::write_line(&format!(
@@ -453,7 +478,7 @@ fn run_local_env(label: &str, repo_root: &PathBuf, is_windows: bool) -> Result<E
         }
         parse_readelf_needed(&String::from_utf8_lossy(&audit_out.stdout))
     };
-    check_forbidden_libs(label, &imported_libs)?;
+    check_forbidden_libs(label, &imported_libs, is_windows)?;
 
     Ok(EnvMetrics {
         label: String::from(label),
@@ -568,7 +593,7 @@ fn run_wsl_env(
         ));
     }
     let imported_libs = parse_readelf_needed(&String::from_utf8_lossy(&audit_out.stdout));
-    check_forbidden_libs(label, &imported_libs)?;
+    check_forbidden_libs(label, &imported_libs, false)?;
 
     Ok(EnvMetrics {
         label: String::from(label),

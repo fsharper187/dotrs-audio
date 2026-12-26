@@ -341,4 +341,14 @@ impl AudioOutputOptions {
     pub const fn simulated_device_format(&self) -> Option<(u32, u16)> {
         self.simulated_device_format
     }
+
+    /// Windows 向けの上書き設定を適用した実効駆動モードを返します。
+    pub const fn effective_windows_drive_mode(&self) -> DriveMode {
+        self.windows.effective_drive_mode(self.drive_mode)
+    }
+
+    /// Linux 向けの上書き設定を適用した実効駆動モードを返します。
+    pub const fn effective_linux_drive_mode(&self) -> DriveMode {
+        self.linux.effective_drive_mode(self.drive_mode)
+    }
 }

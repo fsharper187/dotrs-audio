@@ -58,6 +58,7 @@ pub fn test_two_layer_options() -> Result<(), String> {
             .windows()
             .effective_drive_mode(custom_opts.drive_mode())
             != DriveMode::EventAsync
+        || custom_opts.effective_windows_drive_mode() != DriveMode::EventAsync
     {
         return Err(String::from("Windows 個別オプションの取得値が一致しません"));
     }
@@ -66,6 +67,7 @@ pub fn test_two_layer_options() -> Result<(), String> {
             .linux()
             .effective_drive_mode(custom_opts.drive_mode())
             != DriveMode::Polling
+        || custom_opts.effective_linux_drive_mode() != DriveMode::Polling
     {
         return Err(String::from("Linux 個別オプションの取得値が一致しません"));
     }

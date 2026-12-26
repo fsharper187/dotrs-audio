@@ -1,20 +1,26 @@
-# dotrs-audio (v0.0.1)
+# dotrs-audio (v0.0.2)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.1）
+## 主な特徴（v0.0.2）
 
+- **Windows WASAPI 共有モード再生バックエンド（`ole32.dll` 最小 COM 直結）**
+  - `CoInitializeEx` から全 COM 生成・レンダーループ・`Stop()`・`Release()`・`CoUninitialize()` までを専用ワーカースレッド内へ完全隔離し、呼び出し元スレッドの COM アパートメントを汚染しません。
+  - `DriveMode::EventAsync`（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` ＋ `WaitForMultipleObjects`）と `DriveMode::Polling`（`WaitForSingleObject` 周期待機＋即時制御応答）の両駆動モードに対応。
+  - `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE`（18 バイト／40 バイト非アライン安全解析）から OS ミキサー要求形式（32-bit IEEE Float / 16-bit LPCM / 24-bit Packed LPCM / 32-bit LPCM）を自動判別・変換。
+  - `is_native_output_implemented()` により、アプリ側が OS 条件分岐を書かずにネイティブバックエンド実装有無を照会可能（v0.0.2 では Windows が `true`、Linux はスタブのため `false`）。
 - **Thick Safe Core / Thin PAL アーキテクチャ**
   - OS 依存コードおよび `#[cfg(windows)]` / `#[cfg(target_os = "linux")]` は `crates/dotrs-audio-pal` 1 クレートのみに隔離。
   - `crates/dotrs-audio-core`、`crates/dotrs-audio`、`tests/link-probe`、`tests/suite`、`tests/runner` の全クレートで `#![forbid(unsafe_code)]`・OS 条件分岐ゼロ・完全 Panic-Free・直接添字ゼロを徹底。
   - Stage 1（`dotrs-audio-pal` と `dotrs-audio-core`）は相互非依存で並列ビルド可能な DAG 構成。
 - **アプリ側に OS 分岐を書かせない 2 層オプション設計**
   - `AudioOutputOptions`（共通設定）＋ `WindowsOutputOptions` / `LinuxOutputOptions`（OS 別設定）を全 OS で常時コンパイル可能。
+  - `effective_windows_drive_mode()` / `effective_linux_drive_mode()` で実効駆動モードを解決。
 - **標準内蔵のオーディオ安全弁 4 点**
   1. フォーマット自動吸収（チャンネルマッパ ＆ 64-bit Q32.32 固定小数点位相＋ `MathF::fma` ストリーミング補間リサンプラ）
   2. 枯渇時脱クリック減衰器（直前フレーム値からの滑らかな減衰・`+0.0` 着地・`underrun_frames()` / 水位照会）
   3. `NaN` / `±Inf` 無音化・`[-1.0, 1.0]` クランプ・`-0.0 -> +0.0` 正規化
-  4. デバイス不在・切断時の非パニック安全遷移（`ReturnError` / `FallbackToNull`）
+  4. デバイス不在・切断時の非パニック安全遷移（`ReturnError` / `FallbackToNull`、ただし `ShareMode::Exclusive` 等の設定エラーは常に `Err` を返却）
 - **Safe Lock-Free SPSC `PcmRingBuffer`**
   - 2ch 専用 `Box<[AtomicU64]>` パック経路および 1ch/マルチチャンネル用 `Box<[AtomicU32]>` 経路によるロックフリー・送受信時ヒープ確保ゼロ・境界パニックゼロ設計。
 - **最小非圧縮 PCM `.wav` 書き出しヘルパー**
@@ -58,7 +64,7 @@ pub fn render_demo() -> Result<alloc::vec::Vec<u8>, AudioError> {
 
 ## 検証・監査コマンド
 
-Windows MSVC・WSL `dotrs-debian`（glibc）・WSL `dotrs-alpine`（musl）の全 3 環境で、3 フェーズ秒数計測・禁止ライブラリ非リンク機械監査・ソースコード機械品質監査を一括実行します。
+Windows MSVC・WSL `dotrs-debian`（glibc）・WSL `dotrs-alpine`（musl）の全 3 環境で、3 フェーズ秒数計測・禁止 8 ライブラリ非リンク機械監査（Windows は `KERNEL32.dll` / `ole32.dll` のみ許可）・ソースコード機械品質監査を一括実行します。
 
 ```sh
 cargo test-all

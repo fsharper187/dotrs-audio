@@ -297,33 +297,72 @@ pub fn test_device_fallback_and_disconnect() -> Result<(), String> {
     let hw_err_opts = AudioOutputOptions::new()
         .with_target(OutputTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError);
-    if AudioOutputStream::create(&hw_err_opts)
-        .err()
-        .map(|e| e.kind())
-        != Some(AudioErrorKind::BackendUnavailable)
-    {
-        return Err(String::from(
-            "Hardware ReturnError 時に BackendUnavailable が返されません",
-        ));
-    }
+    if !dotrs_audio::is_native_output_implemented() {
+        if AudioOutputStream::create(&hw_err_opts)
+            .err()
+            .map(|e| e.kind())
+            != Some(AudioErrorKind::BackendUnavailable)
+        {
+            return Err(String::from(
+                "Hardware ReturnError 時に BackendUnavailable が返されません",
+            ));
+        }
 
-    let hw_fb_opts = AudioOutputOptions::new()
-        .with_target(OutputTarget::Hardware)
-        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
-    let mut fb_stream = AudioOutputStream::create(&hw_fb_opts)
-        .map_err(|_| String::from("FallbackToNull 時の Null 退避作成に失敗しました"))?;
-    if fb_stream.active_target() != OutputTarget::Null || !fb_stream.is_fallback_active() {
-        return Err(String::from(
-            "Null 自動退避フラグが正しく設定されていません",
-        ));
-    }
-    let _ = fb_stream
-        .pump_device_frames(16)
-        .map_err(|_| String::from("Null 退避後のポンプに失敗しました"))?;
-    if fb_stream.rendered_device_frames() != 16 {
-        return Err(String::from(
-            "Null 退避後のレンダリングフレーム数が一致しません",
-        ));
+        let hw_fb_opts = AudioOutputOptions::new()
+            .with_target(OutputTarget::Hardware)
+            .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+        let mut fb_stream = AudioOutputStream::create(&hw_fb_opts)
+            .map_err(|_| String::from("FallbackToNull 時の Null 退避作成に失敗しました"))?;
+        if fb_stream.active_target() != OutputTarget::Null || !fb_stream.is_fallback_active() {
+            return Err(String::from(
+                "Null 自動退避フラグが正しく設定されていません",
+            ));
+        }
+        let _ = fb_stream
+            .pump_device_frames(16)
+            .map_err(|_| String::from("Null 退避後のポンプに失敗しました"))?;
+        if fb_stream.rendered_device_frames() != 16 {
+            return Err(String::from(
+                "Null 退避後のレンダリングフレーム数が一致しません",
+            ));
+        }
+    } else {
+        match AudioOutputStream::create(&hw_err_opts) {
+            Ok(mut stream) => {
+                if stream.active_target() != OutputTarget::Hardware {
+                    return Err(String::from(
+                        "ネイティブ実装有効時の Hardware ストリーム target が不正です",
+                    ));
+                }
+                let silence = [0.0f32; 64];
+                let _ = stream
+                    .write_frames_f32(&silence)
+                    .map_err(|_| String::from("Hardware 無音書き込みに失敗しました"))?;
+                stream.close();
+            }
+            Err(err) => {
+                if err.kind() != AudioErrorKind::DeviceUnavailable {
+                    return Err(format!(
+                        "ネイティブ実装有効時のデバイス不在エラー種別が不正です: {:?}",
+                        err.kind()
+                    ));
+                }
+                let hw_fb_opts = AudioOutputOptions::new()
+                    .with_target(OutputTarget::Hardware)
+                    .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+                let mut fb_stream = AudioOutputStream::create(&hw_fb_opts).map_err(|_| {
+                    String::from("デバイス不在時の FallbackToNull 退避作成に失敗しました")
+                })?;
+                if fb_stream.active_target() != OutputTarget::Null
+                    || !fb_stream.is_fallback_active()
+                {
+                    return Err(String::from(
+                        "Null 自動退避フラグが正しく設定されていません",
+                    ));
+                }
+                fb_stream.close();
+            }
+        }
     }
 
     // 再生中切断（ReturnError）
