@@ -30,12 +30,18 @@ use dotrs_audio_codec::{
 };
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
+#[cfg(feature = "codec-vorbis")]
+use dotrs_audio_codec::{
+    VorbisDecodedAudio, decode_vorbis_bytes_f32, decode_vorbis_bytes_f32_with_loop,
+};
 #[cfg(feature = "codec-wav")]
 use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i32, write_flac_file_f32, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
 use dotrs_audio_codec::{demux_ogg_file, probe_ogg_file, write_ogg_file};
 use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
@@ -434,6 +440,62 @@ pub fn write_ogg_file_with_options(
         data_packets,
         options,
     )
+}
+
+/// Ogg Vorbis バイト列を `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(feature = "codec-vorbis")]
+pub fn decode_vorbis_bytes_to_f32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_vorbis_bytes_f32(data, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Vorbis バイト列を `AudioQuota` 防御・ループタグ情報付きで全フレーム `f32` へ復号します。
+#[cfg(feature = "codec-vorbis")]
+pub fn decode_vorbis_bytes_with_loop(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<VorbisDecodedAudio<f32>, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_vorbis_bytes_f32_with_loop(data, &cq).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+fn decode_vorbis_file_to_f32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_vorbis_file_f32(path, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Vorbis ファイルを `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+pub fn decode_vorbis_file_to_f32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    decode_vorbis_file_to_f32_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+fn decode_vorbis_file_with_loop_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<VorbisDecodedAudio<f32>, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_vorbis_file_f32_with_loop(path, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Vorbis ファイルを `AudioQuota` 防御・ループタグ情報付きで全フレーム `f32` へ復号します。
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+pub fn decode_vorbis_file_with_loop(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<VorbisDecodedAudio<f32>, AudioError> {
+    decode_vorbis_file_with_loop_path(path.as_path(), quota)
 }
 
 /// `AudioDecoder` からヒープ確保ゼロの固定長スタックチャンク経由で `AudioOutputStream` へ供給します。

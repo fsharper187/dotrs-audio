@@ -75,6 +75,7 @@ pub enum WaveSampleEncoding {
     LpcmU8,
     MsAdpcm,
     Qoa,
+    Vorbis,
 }
 
 impl WaveSampleEncoding {
@@ -112,7 +113,8 @@ impl WaveSampleEncoding {
             | Self::IeeeFloat64Be
             | Self::Ima4Adpcm
             | Self::Flac
-            | Self::Qoa => 0,
+            | Self::Qoa
+            | Self::Vorbis => 0,
         }
     }
 
@@ -122,7 +124,11 @@ impl WaveSampleEncoding {
             Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => 8,
             Self::LpcmI16Le | Self::LpcmI16Be | Self::Flac | Self::Qoa => 16,
             Self::LpcmI24Le | Self::LpcmI24Be => 24,
-            Self::LpcmI32Le | Self::LpcmI32Be | Self::IeeeFloat32Le | Self::IeeeFloat32Be => 32,
+            Self::LpcmI32Le
+            | Self::LpcmI32Be
+            | Self::IeeeFloat32Le
+            | Self::IeeeFloat32Be
+            | Self::Vorbis => 32,
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
             Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => 4,
         }
@@ -163,7 +169,12 @@ impl WaveSampleEncoding {
                 Some(4)
             }
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => Some(8),
-            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm | Self::Flac | Self::Qoa => None,
+            Self::ImaAdpcm
+            | Self::Ima4Adpcm
+            | Self::MsAdpcm
+            | Self::Flac
+            | Self::Qoa
+            | Self::Vorbis => None,
         }
     }
 }
@@ -238,7 +249,8 @@ impl AiffSampleEncoding {
             | WaveSampleEncoding::IeeeFloat64Le
             | WaveSampleEncoding::ImaAdpcm
             | WaveSampleEncoding::MsAdpcm
-            | WaveSampleEncoding::Qoa => None,
+            | WaveSampleEncoding::Qoa
+            | WaveSampleEncoding::Vorbis => None,
         }
     }
 

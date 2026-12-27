@@ -492,6 +492,37 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         &ogg_data,
         &ogg_mux_opts,
     ));
+    let mut vbr = dotrs_audio::codec::VorbisBitReader::new(&[0xB5u8]);
+    let _ = black_box(vbr.read_bits(3));
+    let _ = black_box(dotrs_audio::codec::vorbis_ilog(16));
+    let _ = black_box(dotrs_audio::codec::vorbis_float32_unpack(0x3F80_0000));
+    let _ = black_box(dotrs_audio::codec::lookup1_values(16, 2));
+    let _ = black_box(dotrs_audio::codec::FLOOR1_INVERSE_DB_TABLE.first());
+    let _ = black_box(dotrs_audio::codec::floor1_render_point(0, 0, 10, 10, 5));
+    if let Ok(vimdct) = dotrs_audio::codec::VorbisImdct::create(64) {
+        let spec = [0.0f32; 32];
+        let mut re = [0.0f32; 16];
+        let mut im = [0.0f32; 16];
+        let mut wc = [0.0f32; 32];
+        let mut out_y = [0.0f32; 64];
+        vimdct.transform(&spec, &mut re, &mut im, &mut wc, &mut out_y);
+        let _ = black_box(out_y.first());
+    }
+    let vcomment_pkt = [
+        0x03, b'v', b'o', b'r', b'b', b'i', b's', 0, 0, 0, 0, 1, 0, 0, 0, 11, 0, 0, 0, b'L', b'O',
+        b'O', b'P', b'S', b'T', b'A', b'R', b'T', b'=', b'0', 1,
+    ];
+    let vcq = dotrs_audio::codec::CodecQuota::new();
+    if let Ok(vc) = dotrs_audio::codec::VorbisComment::parse_packet(&vcomment_pkt, &vcq) {
+        let _ = black_box(vc.loop_info());
+    }
+    let aq = AudioQuota::new();
+    let _ = black_box(dotrs_audio::codec::decode_vorbis_bytes_to_f32(&[], &aq));
+    let _ = black_box(dotrs_audio::codec::decode_vorbis_bytes_with_loop(&[], &aq));
+    let _ = black_box(dotrs_audio::codec::decode_vorbis_file_with_loop(
+        "__vorbis_probe__.ogg",
+        &aq,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

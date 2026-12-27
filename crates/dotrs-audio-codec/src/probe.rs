@@ -157,6 +157,23 @@ pub fn open_decoder<'a>(
                 "FLAC 機能（flac feature）が無効です",
             ))
         }
+        #[cfg(feature = "vorbis")]
+        ContainerFormat::Ogg => {
+            if len < crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES {
+                return Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer));
+            }
+            let bos = probe_ogg_stream(reader.as_mut(), quota)?;
+            if bos.codec != crate::ogg::OggStreamCodec::Vorbis {
+                return Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer));
+            }
+            let dec = crate::vorbis::VorbisDecoder::open_with_quota(reader, *quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "vorbis"))]
+        ContainerFormat::Ogg => {
+            let _ = quota;
+            Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
+        }
         #[cfg(feature = "qoa")]
         ContainerFormat::Qoa => {
             let dec = crate::qoa::QoaDecoder::open(reader, quota)?;
@@ -245,6 +262,25 @@ pub fn probe_stream(
                 CodecErrorKind::UnsupportedContainer,
                 "FLAC 機能（flac feature）が無効です",
             ))
+        }
+        #[cfg(feature = "vorbis")]
+        ContainerFormat::Ogg => {
+            if len < crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES {
+                Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
+            } else {
+                let bos = probe_ogg_stream(&mut *reader, quota)?;
+                if bos.codec != crate::ogg::OggStreamCodec::Vorbis {
+                    Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
+                } else {
+                    let dec = crate::vorbis::VorbisDecoder::open_with_quota(&mut *reader, *quota)?;
+                    Ok(*dec.stream_info())
+                }
+            }
+        }
+        #[cfg(not(feature = "vorbis"))]
+        ContainerFormat::Ogg => {
+            let _ = quota;
+            Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
         }
         #[cfg(feature = "qoa")]
         ContainerFormat::Qoa => {

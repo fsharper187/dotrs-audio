@@ -1,8 +1,16 @@
-# dotrs-audio (v0.1.5)
+# dotrs-audio (v0.1.6)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.5：Phase C 第 6 弾）
+## 主な特徴（v0.1.6：Phase C 第 7 弾）
+
+- **Ogg Vorbis I デコーダ ＆ ゲーム用ループタグ解析統合（`vorbis` / `codec-vorbis`）**
+  - **Xiph.Org Vorbis I 仕様準拠ストリーミングデコーダ `VorbisDecoder`**：LSB-first `VorbisBitReader`、疎/密/Ordered カノニカルハフマン復号木（0/1 エントリ・完全木厳格検証）＆ VQ Lookup 1/2、Floor Type 0（Bark マップ＋LSP 余弦積）＆ Floor Type 1（近傍予測・Bresenham・256 段階逆 dB 表）、Residue Type 0/1/2（パケット途中 EOF 耐性付き）、Mapping Type 0 ＆ Square Polar 逆チャネル結合をクリーンルーム実装。
+  - **3 環境 0 ULP 高速 O(N log N) IMDCT ＆ Vorbis スロープ窓 Overlap-Add**：`dotrs::System::MathF` と固定順 IEEE-754 演算のみで `64..=8192` ブロック長・長短 4 遷移合成・`NaN`/`Inf`/`-0.0` 正規化を実現。
+  - **先頭トリム・EOS 切り詰め・連鎖ストリーム・サンプル精度シーク**：Ogg Granule 二分探索＋Preroll 同期による 1 サンプル精度 `seek_to_frame`、同一レート/チャネル数の Chained Ogg Vorbis シームレス継続、`probe_container` / `open_decoder` 自動ディスパッチを完備。
+  - **ゲーム用ループタグ解析 `VorbisLoopInfo`**：`LOOPSTART` / `LOOP_START` / `LOOPPOINT` / `LOOPLENGTH` / `LOOP_LENGTH` / `LOOPEND` / `LOOP_END`（大文字小文字非依存・ASCII 空白トリム・非パニック安全フォールバック）を自動抽出し、`decode_vorbis_bytes_with_loop` / `decode_vorbis_file_with_loop` で一括取得可能。
+
+## 継承機能（v0.1.5：Phase C 第 6 弾）
 
 - **Ogg コンテナ層（RFC 3533 / RFC 5334 標準準拠）デマルチプレクサ ＆ マルチプレクサ統合（`ogg` / `codec-ogg`）**
   - **直接 MSB-first CRC-32（`0x04C1_1DB7`）**：初期値 `0`・最終 XOR `0`・非反転ルックアップテーブル（直接添字ゼロ）およびページ複製ゼロのストリーミング算出 `compute_ogg_page_crc` を実装。
@@ -500,6 +508,29 @@ pub fn roundtrip_ogg_container(bos_opus_head: &[u8]) -> Result<usize, CodecError
         count = count.saturating_add(1);
     }
     Ok(count)
+}
+```
+
+### Ogg Vorbis I デコード・ループタグ解析・サンプル精度シーク例（v0.1.6）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    AudioDecoder, CodecQuota, SliceReader, VorbisDecoder, decode_vorbis_bytes_with_loop,
+};
+
+pub fn decode_vorbis_with_loop_demo(ogg_bytes: &[u8]) -> Result<Option<(u64, u64)>, dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let (info, loop_info, _pcm) = decode_vorbis_bytes_with_loop(ogg_bytes, &aq)?;
+    let mut dec = VorbisDecoder::open_with_quota(SliceReader::new(ogg_bytes), CodecQuota::new())
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    if let Some(li) = loop_info {
+        let _ = dec
+            .seek_to_frame(li.start_frame)
+            .map_err(dotrs_audio::codec::map_codec_error)?;
+        return Ok(info.total_frames.and_then(|total| li.resolve_for_total_frames(total)));
+    }
+    Ok(None)
 }
 ```
 

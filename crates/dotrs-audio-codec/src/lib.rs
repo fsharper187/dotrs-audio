@@ -89,6 +89,20 @@ pub use types::{
     AiffContainerMode, AiffSampleEncoding, AuSampleEncoding, AudioStreamInfo, ContainerFormat,
     WavContainerMode, WavEncodeOptions, WaveSampleEncoding,
 };
+#[cfg(feature = "vorbis")]
+pub use vorbis::{
+    FLOOR1_INVERSE_DB_TABLE, VORBIS_CODEBOOK_SYNC, VORBIS_FLOOR1_MAX_POSTS, VORBIS_PACKET_COMMENT,
+    VORBIS_PACKET_IDENTIFICATION, VORBIS_PACKET_SETUP, VorbisBitReader, VorbisCodebook,
+    VorbisComment, VorbisCommentEntry, VorbisCouplingStep, VorbisDecodeOptions, VorbisDecodedAudio,
+    VorbisDecoder, VorbisFloor, VorbisFloor0, VorbisFloor1, VorbisIdentHeader, VorbisImdct,
+    VorbisLookupType, VorbisLoopInfo, VorbisMapping, VorbisMode, VorbisOverlapState, VorbisResidue,
+    VorbisResidueType, VorbisSetup, VorbisWindow, compute_vorbis_window_slope,
+    decode_vorbis_bytes_f32, decode_vorbis_bytes_f32_with_loop, decode_vorbis_bytes_f64,
+    decode_vorbis_bytes_i16, decode_vorbis_bytes_i32, floor1_render_line, floor1_render_point,
+    imdct_reference_f32, lookup1_values, vorbis_float32_unpack, vorbis_ilog,
+};
+#[cfg(all(feature = "vorbis", feature = "fs"))]
+pub use vorbis::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(feature = "wav")]
 pub use wav::{
     DEFAULT_IMA_ADPCM_SAMPLES_PER_BLOCK, DEFAULT_MS_ADPCM_COEFFS,
@@ -114,7 +128,9 @@ pub mod ogg;
     feature = "aiff",
     feature = "au",
     feature = "flac",
+    feature = "ogg",
     feature = "qoa",
+    feature = "vorbis",
     feature = "wav"
 ))]
 pub mod pcm;
@@ -124,6 +140,8 @@ pub mod qoa;
 pub mod quota;
 pub mod traits;
 pub mod types;
+#[cfg(feature = "vorbis")]
+pub mod vorbis;
 #[cfg(feature = "wav")]
 pub mod wav;
 

@@ -24,6 +24,10 @@ pub use crate::codec_bridge::{
 pub use crate::codec_bridge::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 pub use crate::codec_bridge::{decode_flac_file_to_f32, decode_flac_file_to_i32};
+#[cfg(feature = "codec-vorbis")]
+pub use crate::codec_bridge::{decode_vorbis_bytes_to_f32, decode_vorbis_bytes_with_loop};
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+pub use crate::codec_bridge::{decode_vorbis_file_to_f32, decode_vorbis_file_with_loop};
 #[cfg(feature = "codec-ogg")]
 pub use crate::codec_bridge::{
     demux_ogg_bytes_with_quota, mux_ogg_bytes_with_options, probe_ogg_bytes_with_quota,
@@ -85,6 +89,18 @@ pub use dotrs_audio_codec::{
     encode_flac_bytes_f32, encode_flac_bytes_f64, encode_flac_bytes_i16, encode_flac_bytes_i32,
     encode_flac_i32, flac_crc8, flac_crc8_byte, flac_crc16, flac_crc16_byte,
 };
+#[cfg(feature = "codec-vorbis")]
+pub use dotrs_audio_codec::{
+    FLOOR1_INVERSE_DB_TABLE, VORBIS_CODEBOOK_SYNC, VORBIS_FLOOR1_MAX_POSTS, VORBIS_PACKET_COMMENT,
+    VORBIS_PACKET_IDENTIFICATION, VORBIS_PACKET_SETUP, VorbisBitReader, VorbisCodebook,
+    VorbisComment, VorbisCommentEntry, VorbisCouplingStep, VorbisDecodeOptions, VorbisDecodedAudio,
+    VorbisDecoder, VorbisFloor, VorbisFloor0, VorbisFloor1, VorbisIdentHeader, VorbisImdct,
+    VorbisLookupType, VorbisLoopInfo, VorbisMapping, VorbisMode, VorbisOverlapState, VorbisResidue,
+    VorbisResidueType, VorbisSetup, VorbisWindow, compute_vorbis_window_slope,
+    decode_vorbis_bytes_f32, decode_vorbis_bytes_f32_with_loop, decode_vorbis_bytes_f64,
+    decode_vorbis_bytes_i16, decode_vorbis_bytes_i32, floor1_render_line, floor1_render_point,
+    imdct_reference_f32, lookup1_values, vorbis_float32_unpack, vorbis_ilog,
+};
 #[cfg(feature = "fs")]
 pub use dotrs_audio_codec::{
     FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
@@ -107,6 +123,8 @@ pub use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32, write_flac_file_f32,
     write_flac_file_f64, write_flac_file_i16, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-vorbis", feature = "fs"))]
+pub use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
 pub use dotrs_audio_codec::{demux_ogg_file, probe_ogg_file, write_ogg_file};
 #[cfg(all(feature = "codec-aiff", feature = "fs"))]

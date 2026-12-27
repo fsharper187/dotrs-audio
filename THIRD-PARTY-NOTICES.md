@@ -67,6 +67,19 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `0`, xorout `0`), 255-byte lacing segmentation, streaming packet
   reassembly/fragmentation, multiplexed/chained logical streams, and binary
   granule-position seeking.
+- **Xiph.Org Foundation — Vorbis I Specification** (*Ogg Vorbis I format
+  specification*, publicly published): Clean-room implementation of the LSB-first
+  bitpacker, `ilog`, `float32_unpack`, `lookup1_values`, canonical Huffman
+  codebook decoding (including empty and single-entry rules) and VQ lookup
+  types 1/2, Identification / Comment / Setup header packets, Floor Type 0
+  (Bark map and LSP cosine product) and Floor Type 1 (neighbor prediction,
+  Bresenham `render_line`, and 256-entry `floor1_inverse_dB_table`), Residue
+  Types 0/1/2 (including end-of-packet graceful stop), Mapping Type 0 with
+  square-polar inverse channel coupling, fast IMDCT with Vorbis slope windows
+  and long/short overlap-add transitions, EOS sample trimming, chained stream
+  handling, and Vorbis Comment game loop tags (`LOOPSTART` / `LOOPLENGTH` /
+  `LOOPEND`). No GPL, LGPL, AGPL, or MPL licensed code was read, referenced, or
+  copied.
 - **IETF RFC 7845 §3–5** (*Ogg Encapsulation for the Opus Audio Codec*):
   BOS identification header parsing (`OpusHead`, version, channels, `pre_skip`,
   `input_sample_rate`, `output_gain`, `mapping_family`, 48 kHz granule rate).
