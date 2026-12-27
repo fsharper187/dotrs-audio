@@ -1,4 +1,7 @@
+use crate::device::{AudioDeviceId, DeviceSelector};
 use crate::quota::AudioQuota;
+use crate::reconnect::ReconnectPolicy;
+use crate::virtual_bus::VirtualDeviceBus;
 
 /// 現在実際に選択・稼働している出力バックエンド種別です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,6 +64,8 @@ pub struct WindowsOutputOptions {
     backend: WindowsBackend,
     share_mode: ShareMode,
     drive_mode_override: Option<DriveMode>,
+    exclusive_period_micros: Option<u32>,
+    exclusive_fallback_to_shared: bool,
 }
 
 impl Default for WindowsOutputOptions {
@@ -70,12 +75,14 @@ impl Default for WindowsOutputOptions {
 }
 
 impl WindowsOutputOptions {
-    /// 既定値（WASAPI / Shared / 駆動モード上書きなし）で構築します。
+    /// 既定値（WASAPI / Shared / 駆動モード上書きなし / 排他自動退避無効）で構築します。
     pub const fn new() -> Self {
         Self {
             backend: WindowsBackend::Wasapi,
             share_mode: ShareMode::Shared,
             drive_mode_override: None,
+            exclusive_period_micros: None,
+            exclusive_fallback_to_shared: false,
         }
     }
 
@@ -103,6 +110,24 @@ impl WindowsOutputOptions {
         self
     }
 
+    /// 排他モード時の目標バッファ周期（マイクロ秒）を設定します。
+    pub const fn with_exclusive_period_micros(mut self, micros: u32) -> Self {
+        self.exclusive_period_micros = Some(micros);
+        self
+    }
+
+    /// 排他モード時の目標バッファ周期指定を解除します。
+    pub const fn clear_exclusive_period_micros(mut self) -> Self {
+        self.exclusive_period_micros = None;
+        self
+    }
+
+    /// 排他モード初期化失敗時に共有モードへ自動退避するかどうかを設定します。
+    pub const fn with_exclusive_fallback_to_shared(mut self, allow: bool) -> Self {
+        self.exclusive_fallback_to_shared = allow;
+        self
+    }
+
     /// Windows バックエンドを返します。
     pub const fn backend(&self) -> WindowsBackend {
         self.backend
@@ -116,6 +141,16 @@ impl WindowsOutputOptions {
     /// 駆動モードの上書き設定を返します。
     pub const fn drive_mode_override(&self) -> Option<DriveMode> {
         self.drive_mode_override
+    }
+
+    /// 排他モード時の目標バッファ周期（マイクロ秒）を返します。
+    pub const fn exclusive_period_micros(&self) -> Option<u32> {
+        self.exclusive_period_micros
+    }
+
+    /// 排他モード失敗時の共有モード自動退避設定を返します。
+    pub const fn exclusive_fallback_to_shared(&self) -> bool {
+        self.exclusive_fallback_to_shared
     }
 
     /// 共通駆動モードに上書きを適用した実効駆動モードを返します。
@@ -187,7 +222,7 @@ impl LinuxOutputOptions {
 }
 
 /// アプリ側に OS 分岐を書かせない 2 層オーディオ出力オプションです。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AudioOutputOptions {
     sample_rate: u32,
     channels: u16,
@@ -200,6 +235,9 @@ pub struct AudioOutputOptions {
     windows: WindowsOutputOptions,
     linux: LinuxOutputOptions,
     simulated_device_format: Option<(u32, u16)>,
+    device: DeviceSelector,
+    reconnect_policy: ReconnectPolicy,
+    virtual_bus: Option<VirtualDeviceBus>,
 }
 
 impl Default for AudioOutputOptions {
@@ -223,6 +261,9 @@ impl AudioOutputOptions {
             windows: WindowsOutputOptions::new(),
             linux: LinuxOutputOptions::new(),
             simulated_device_format: None,
+            device: DeviceSelector::new(),
+            reconnect_policy: ReconnectPolicy::new(),
+            virtual_bus: None,
         }
     }
 
@@ -298,6 +339,42 @@ impl AudioOutputOptions {
         self
     }
 
+    /// 出力先デバイス選択条件を設定します。
+    pub fn with_device(mut self, selector: DeviceSelector) -> Self {
+        self.device = selector;
+        self
+    }
+
+    /// 検証済みデバイス ID で出力先デバイスを明示指定します。
+    pub fn with_device_id(mut self, id: AudioDeviceId) -> Self {
+        self.device = DeviceSelector::from_id(id);
+        self
+    }
+
+    /// デバイス選択条件を `SystemDefault` に戻します。
+    pub fn clear_device(mut self) -> Self {
+        self.device = DeviceSelector::SystemDefault;
+        self
+    }
+
+    /// ストリーム切断時の自動再接続ポリシーを設定します。
+    pub const fn with_reconnect_policy(mut self, policy: ReconnectPolicy) -> Self {
+        self.reconnect_policy = policy;
+        self
+    }
+
+    /// 決定論検証用の仮想ホットプラグ・デバイスバスを接続します。
+    pub fn with_virtual_bus(mut self, bus: VirtualDeviceBus) -> Self {
+        self.virtual_bus = Some(bus);
+        self
+    }
+
+    /// 仮想ホットプラグ・デバイスバスの接続を解除します。
+    pub fn clear_virtual_bus(mut self) -> Self {
+        self.virtual_bus = None;
+        self
+    }
+
     /// アプリ側サンプルレート（Hz）を返します。
     pub const fn sample_rate(&self) -> u32 {
         self.sample_rate
@@ -351,6 +428,21 @@ impl AudioOutputOptions {
     /// シミュレートされたデバイス側要求フォーマットを返します。
     pub const fn simulated_device_format(&self) -> Option<(u32, u16)> {
         self.simulated_device_format
+    }
+
+    /// 現在のデバイス選択条件を返します。
+    pub const fn device(&self) -> &DeviceSelector {
+        &self.device
+    }
+
+    /// 現在の自動再接続ポリシーを返します。
+    pub const fn reconnect_policy(&self) -> &ReconnectPolicy {
+        &self.reconnect_policy
+    }
+
+    /// 接続中の仮想デバイスバスへの参照を返します。
+    pub const fn virtual_bus(&self) -> Option<&VirtualDeviceBus> {
+        self.virtual_bus.as_ref()
     }
 
     /// Windows 向けの上書き設定を適用した実効駆動モードを返します。

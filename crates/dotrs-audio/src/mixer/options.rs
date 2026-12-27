@@ -1,11 +1,11 @@
-use dotrs_audio_core::AudioQuota;
+use dotrs_audio_core::{AudioDeviceId, AudioQuota, DeviceSelector, ReconnectPolicy};
 
 use crate::mixer::bus::PanLaw;
 use crate::mixer::dynamics::{MasterLimiterConfig, SoftClipMode};
 use crate::mixer::voice_pool::VoiceStealPolicy;
 
 /// `AudioMixer` の構築オプションです。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AudioMixerOptions {
     sample_rate: u32,
     channels: u16,
@@ -20,6 +20,8 @@ pub struct AudioMixerOptions {
     chiptune_enabled: bool,
     general_synth_enabled: bool,
     quota: AudioQuota,
+    device: DeviceSelector,
+    reconnect_policy: ReconnectPolicy,
 }
 
 impl Default for AudioMixerOptions {
@@ -45,6 +47,8 @@ impl AudioMixerOptions {
             chiptune_enabled: true,
             general_synth_enabled: true,
             quota: AudioQuota::new(),
+            device: DeviceSelector::new(),
+            reconnect_policy: ReconnectPolicy::new(),
         }
     }
 
@@ -113,6 +117,26 @@ impl AudioMixerOptions {
         self
     }
 
+    pub fn with_device(mut self, selector: DeviceSelector) -> Self {
+        self.device = selector;
+        self
+    }
+
+    pub fn with_device_id(mut self, id: AudioDeviceId) -> Self {
+        self.device = DeviceSelector::from_id(id);
+        self
+    }
+
+    pub fn clear_device(mut self) -> Self {
+        self.device = DeviceSelector::SystemDefault;
+        self
+    }
+
+    pub const fn with_reconnect_policy(mut self, policy: ReconnectPolicy) -> Self {
+        self.reconnect_policy = policy;
+        self
+    }
+
     pub const fn sample_rate(&self) -> u32 {
         self.sample_rate
     }
@@ -163,5 +187,13 @@ impl AudioMixerOptions {
 
     pub const fn quota(&self) -> AudioQuota {
         self.quota
+    }
+
+    pub const fn device(&self) -> &DeviceSelector {
+        &self.device
+    }
+
+    pub const fn reconnect_policy(&self) -> &ReconnectPolicy {
+        &self.reconnect_policy
     }
 }

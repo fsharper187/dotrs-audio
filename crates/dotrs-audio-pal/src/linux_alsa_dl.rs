@@ -1,6 +1,9 @@
+use alloc::vec::Vec;
 use core::ffi::{c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::backend::{PalError, PalHardwareConfig, PalSampleFormat, PalStreamFormat};
+use crate::device::{PalDeviceDirection, PalDeviceSelector};
+use crate::linux_alsa_devices::enumerate_alsa_devices;
 use crate::linux_sys::{DlLibraryGuard, PollFd};
 
 const SND_PCM_STREAM_PLAYBACK: c_int = 0;
@@ -382,13 +385,59 @@ fn try_open_pcm(api: &AlsaApi, name: &[u8]) -> Option<*mut SndPcm> {
     Some(pcm)
 }
 
+fn resolve_dl_candidates(selector: &PalDeviceSelector) -> Result<Vec<Vec<u8>>, PalError> {
+    match selector {
+        PalDeviceSelector::SystemDefault => {
+            Ok(DEFAULT_CANDIDATES.iter().map(|s| s.to_vec()).collect())
+        }
+        PalDeviceSelector::ById(id) => {
+            if id.starts_with("pulse:") {
+                return Err(PalError::DeviceNotFound);
+            }
+            let raw = id.strip_prefix("alsa:").unwrap_or(id.as_str());
+            if raw.is_empty() || raw.contains('\0') {
+                return Err(PalError::DeviceNotFound);
+            }
+            let mut c = Vec::with_capacity(raw.len().saturating_add(1));
+            c.extend_from_slice(raw.as_bytes());
+            c.push(0);
+            let mut out = Vec::with_capacity(1);
+            out.push(c);
+            Ok(out)
+        }
+        PalDeviceSelector::ByNameSubstring(_) => {
+            let list = enumerate_alsa_devices(PalDeviceDirection::Output);
+            for dev in list {
+                if selector.matches_info(&dev) {
+                    let raw = dev.id.strip_prefix("alsa:").unwrap_or(dev.id.as_str());
+                    if raw.is_empty() || raw.contains('\0') {
+                        continue;
+                    }
+                    let mut c = Vec::with_capacity(raw.len().saturating_add(1));
+                    c.extend_from_slice(raw.as_bytes());
+                    c.push(0);
+                    let mut out = Vec::with_capacity(1);
+                    out.push(c);
+                    return Ok(out);
+                }
+            }
+            Err(PalError::DeviceNotFound)
+        }
+    }
+}
+
 /// Tier 1：`libasound.so.2` を実行時 `dlopen` して ALSA 再生デバイスを開きます。
 pub fn open_alsa_dl_device(config: &PalHardwareConfig) -> Result<AlsaDlDevice, PalError> {
+    let candidates = resolve_dl_candidates(config.device_selector())?;
     let lib = DlLibraryGuard::open(b"libasound.so.2\0").ok_or(PalError::DeviceUnavailable)?;
     let api = AlsaApi::load(&lib).ok_or(PalError::DeviceUnavailable)?;
-    let mut last_err = PalError::DeviceUnavailable;
+    let mut last_err = if config.device_selector().is_explicit() {
+        PalError::DeviceNotFound
+    } else {
+        PalError::DeviceUnavailable
+    };
 
-    for &candidate in &DEFAULT_CANDIDATES {
+    for candidate in &candidates {
         let Some(pcm) = try_open_pcm(&api, candidate) else {
             continue;
         };

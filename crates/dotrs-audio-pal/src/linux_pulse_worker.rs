@@ -9,13 +9,14 @@ use crate::backend::{
     PalSampleFormat, PalSourceFactory, PalStreamFormat,
 };
 use crate::linux_pulse_codec::{PulseRxEvent, RxFrameDecoder, encode_f32_to_pulse_bytes};
+use crate::linux_pulse_connect::{connect_pulse_unix_socket, load_pulse_cookie};
 use crate::linux_pulse_proto::{
     NegotiatedPulseStream, PSTREAM_HEADER_BYTES, build_cork_frame, build_delete_stream_frame,
     negotiate_playback_stream, write_pstream_header,
 };
 use crate::linux_sys::{
     EAGAIN, EINTR, EWOULDBLOCK, EventFd, FdGuard, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT,
-    PollFd, connect_pulse_unix_socket, last_errno, load_pulse_cookie, poll_fds,
+    PollFd, last_errno, poll_fds,
 };
 
 pub const CMD_RUN: u8 = 0;
@@ -30,11 +31,14 @@ pub const STATUS_CLOSED: u8 = 3;
 const INIT_PENDING: u8 = 0;
 const INIT_OK: u8 = 1;
 const INIT_ERR_BACKEND_UNAVAILABLE: u8 = 2;
-const INIT_ERR_DEVICE_UNAVAILABLE: u8 = 3;
-const INIT_ERR_INVALID_CONFIG: u8 = 4;
-const INIT_ERR_QUOTA_EXCEEDED: u8 = 5;
-const INIT_ERR_STREAM_DISCONNECTED: u8 = 6;
-const INIT_ERR_UNSUPPORTED_FORMAT: u8 = 7;
+const INIT_ERR_DEVICE_IN_USE: u8 = 3;
+const INIT_ERR_DEVICE_NOT_FOUND: u8 = 4;
+const INIT_ERR_DEVICE_UNAVAILABLE: u8 = 5;
+const INIT_ERR_EXCLUSIVE_UNAVAILABLE: u8 = 6;
+const INIT_ERR_INVALID_CONFIG: u8 = 7;
+const INIT_ERR_QUOTA_EXCEEDED: u8 = 8;
+const INIT_ERR_STREAM_DISCONNECTED: u8 = 9;
+const INIT_ERR_UNSUPPORTED_FORMAT: u8 = 10;
 
 const SAMPLE_FMT_F32: u8 = 0;
 const SAMPLE_FMT_I16: u8 = 1;
@@ -107,7 +111,10 @@ impl LinuxSharedState {
     pub fn publish_init_err(&self, err: PalError) {
         let code = match err {
             PalError::BackendUnavailable => INIT_ERR_BACKEND_UNAVAILABLE,
+            PalError::DeviceInUse => INIT_ERR_DEVICE_IN_USE,
+            PalError::DeviceNotFound => INIT_ERR_DEVICE_NOT_FOUND,
             PalError::DeviceUnavailable => INIT_ERR_DEVICE_UNAVAILABLE,
+            PalError::ExclusiveModeUnavailable => INIT_ERR_EXCLUSIVE_UNAVAILABLE,
             PalError::InvalidConfig => INIT_ERR_INVALID_CONFIG,
             PalError::QuotaExceeded => INIT_ERR_QUOTA_EXCEEDED,
             PalError::StreamDisconnected => INIT_ERR_STREAM_DISCONNECTED,
@@ -147,6 +154,9 @@ impl LinuxSharedState {
                         ))
                     }
                     INIT_ERR_BACKEND_UNAVAILABLE => Err(PalError::BackendUnavailable),
+                    INIT_ERR_DEVICE_IN_USE => Err(PalError::DeviceInUse),
+                    INIT_ERR_DEVICE_NOT_FOUND => Err(PalError::DeviceNotFound),
+                    INIT_ERR_EXCLUSIVE_UNAVAILABLE => Err(PalError::ExclusiveModeUnavailable),
                     INIT_ERR_INVALID_CONFIG => Err(PalError::InvalidConfig),
                     INIT_ERR_QUOTA_EXCEEDED => Err(PalError::QuotaExceeded),
                     INIT_ERR_STREAM_DISCONNECTED => Err(PalError::StreamDisconnected),

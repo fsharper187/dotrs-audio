@@ -1,6 +1,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::device::{PalDeviceSelector, PalOpenedMeta};
 #[cfg(target_os = "linux")]
 use crate::linux;
 #[cfg(windows)]
@@ -154,14 +155,17 @@ const DEFAULT_MAX_SAMPLE_RATE: u32 = 384_000;
 const DEFAULT_MAX_CHANNELS: u16 = 8;
 
 /// ハードウェア出力オープン設定です。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PalHardwareConfig {
     format: PalStreamFormat,
     buffer_frames: usize,
     windows_drive_mode: PalDriveMode,
     windows_share_mode: PalShareMode,
+    windows_exclusive_period_micros: Option<u32>,
+    windows_exclusive_fallback_to_shared: bool,
     linux_drive_mode: PalDriveMode,
     linux_backend_policy: PalLinuxBackendPolicy,
+    device_selector: PalDeviceSelector,
     max_sample_rate: u32,
     max_channels: u16,
 }
@@ -181,8 +185,11 @@ impl PalHardwareConfig {
             buffer_frames,
             windows_drive_mode,
             windows_share_mode,
+            windows_exclusive_period_micros: None,
+            windows_exclusive_fallback_to_shared: false,
             linux_drive_mode,
             linux_backend_policy,
+            device_selector: PalDeviceSelector::SystemDefault,
             max_sample_rate: DEFAULT_MAX_SAMPLE_RATE,
             max_channels: DEFAULT_MAX_CHANNELS,
         }
@@ -192,6 +199,24 @@ impl PalHardwareConfig {
     pub const fn with_quota_limits(mut self, max_sample_rate: u32, max_channels: u16) -> Self {
         self.max_sample_rate = max_sample_rate;
         self.max_channels = max_channels;
+        self
+    }
+
+    /// 明示デバイス選択条件を設定します。
+    pub fn with_device_selector(mut self, selector: PalDeviceSelector) -> Self {
+        self.device_selector = selector;
+        self
+    }
+
+    /// Windows 排他モード時の周期（マイクロ秒）を設定します。
+    pub const fn with_windows_exclusive_period_micros(mut self, micros: Option<u32>) -> Self {
+        self.windows_exclusive_period_micros = micros;
+        self
+    }
+
+    /// Windows 排他モード失敗時の共有モード自動退避を設定します。
+    pub const fn with_windows_exclusive_fallback_to_shared(mut self, allow: bool) -> Self {
+        self.windows_exclusive_fallback_to_shared = allow;
         self
     }
 
@@ -215,6 +240,16 @@ impl PalHardwareConfig {
         self.windows_share_mode
     }
 
+    /// Windows 排他モード時の目標周期（マイクロ秒）を返します。
+    pub const fn windows_exclusive_period_micros(&self) -> Option<u32> {
+        self.windows_exclusive_period_micros
+    }
+
+    /// Windows 排他モード失敗時の共有モード自動退避設定を返します。
+    pub const fn windows_exclusive_fallback_to_shared(&self) -> bool {
+        self.windows_exclusive_fallback_to_shared
+    }
+
     /// Linux 向け駆動方式を返します。
     pub const fn linux_drive_mode(&self) -> PalDriveMode {
         self.linux_drive_mode
@@ -223,6 +258,11 @@ impl PalHardwareConfig {
     /// Linux バックエンド方針を返します。
     pub const fn linux_backend_policy(&self) -> PalLinuxBackendPolicy {
         self.linux_backend_policy
+    }
+
+    /// 明示デバイス選択条件を返します。
+    pub const fn device_selector(&self) -> &PalDeviceSelector {
+        &self.device_selector
     }
 
     /// デバイス側サンプルレート上限（Hz）を返します。
@@ -240,7 +280,10 @@ impl PalHardwareConfig {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PalError {
     BackendUnavailable,
+    DeviceInUse,
+    DeviceNotFound,
     DeviceUnavailable,
+    ExclusiveModeUnavailable,
     InvalidConfig,
     QuotaExceeded,
     StreamDisconnected,
@@ -620,6 +663,17 @@ impl PalSink {
             Self::Windows(s) => s.close(),
             #[cfg(target_os = "linux")]
             Self::Linux(s) => s.close(),
+        }
+    }
+
+    /// オープン時に確定したデバイス・共有モードメタ情報を返します。
+    pub fn opened_meta(&self) -> PalOpenedMeta {
+        match self {
+            Self::Memory(_) | Self::Null(_) => PalOpenedMeta::new(),
+            #[cfg(windows)]
+            Self::Windows(s) => s.opened_meta().clone(),
+            #[cfg(target_os = "linux")]
+            Self::Linux(s) => s.opened_meta().clone(),
         }
     }
 }

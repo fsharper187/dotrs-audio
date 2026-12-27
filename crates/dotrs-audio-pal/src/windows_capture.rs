@@ -3,8 +3,9 @@ use alloc::sync::Arc;
 use core::ffi::c_void;
 use core::sync::atomic::Ordering;
 
-use crate::backend::{PalBackendStatus, PalError, PalShareMode, PalStreamFormat};
+use crate::backend::{PalBackendStatus, PalError, PalStreamFormat};
 use crate::capture::{PalCaptureConfig, PalCaptureSinkFactory};
+use crate::device::PalOpenedMeta;
 use crate::windows_capture_worker::{CaptureWorkerStartPayload, capture_worker_thread_entry};
 use crate::windows_com::{CreateThread, WorkerThreadGuard};
 use crate::windows_worker::{
@@ -16,9 +17,10 @@ const CONTROL_ACK_TIMEOUT_MS: u32 = 200;
 const INIT_TIMEOUT_MS: u32 = 5_000;
 const CLOSE_JOIN_TIMEOUT_MS: u32 = 5_000;
 
-/// Windows WASAPI 共有モード録音バックエンドです（専用 MTA ワーカースレッドを RAII 管理）。
+/// Windows WASAPI 共有・排他モード録音バックエンドです（専用 MTA ワーカースレッドを RAII 管理）。
 pub struct WindowsCaptureBackend {
     format: PalStreamFormat,
+    opened_meta: PalOpenedMeta,
     shared: Arc<WindowsSharedState>,
     thread: Option<WorkerThreadGuard>,
 }
@@ -27,6 +29,11 @@ impl WindowsCaptureBackend {
     /// デバイス側で確定したストリーム形式を返します。
     pub const fn format(&self) -> PalStreamFormat {
         self.format
+    }
+
+    /// オープン時に確定したデバイス・共有モードメタ情報を返します。
+    pub const fn opened_meta(&self) -> &PalOpenedMeta {
+        &self.opened_meta
     }
 
     /// 現在のバックエンド稼働状態を返します。
@@ -96,7 +103,7 @@ impl Drop for WindowsCaptureBackend {
     }
 }
 
-/// Windows WASAPI 共有モードハードウェア録音を開きます。
+/// Windows WASAPI ハードウェア録音を開きます（共有・排他モード・明示デバイス対応）。
 pub fn open_hardware_capture_with_sink(
     config: &PalCaptureConfig,
     build_sink: PalCaptureSinkFactory,
@@ -108,14 +115,11 @@ pub fn open_hardware_capture_with_sink(
     if fmt.sample_rate() > config.max_sample_rate() || fmt.channels() > config.max_channels() {
         return Err(PalError::QuotaExceeded);
     }
-    if config.windows_share_mode() == PalShareMode::Exclusive {
-        return Err(PalError::UnsupportedFormat);
-    }
 
     let shared = Arc::new(WindowsSharedState::create()?);
     let payload = Box::new(CaptureWorkerStartPayload {
         shared: Arc::clone(&shared),
-        config: *config,
+        config: config.clone(),
         build_sink,
     });
     let raw_payload = Box::into_raw(payload).cast::<c_void>();
@@ -140,8 +144,9 @@ pub fn open_hardware_capture_with_sink(
     };
 
     match shared.wait_init_result_timeout(INIT_TIMEOUT_MS) {
-        Ok(actual_format) => Ok(WindowsCaptureBackend {
+        Ok((actual_format, opened_meta)) => Ok(WindowsCaptureBackend {
             format: actual_format,
+            opened_meta,
             shared,
             thread: Some(thread),
         }),

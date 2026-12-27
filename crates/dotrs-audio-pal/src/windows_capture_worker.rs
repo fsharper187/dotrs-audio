@@ -5,25 +5,26 @@ use alloc::vec::Vec;
 use core::ffi::c_void;
 use core::sync::atomic::Ordering;
 
-use crate::backend::{PalDriveMode, PalError};
+use crate::backend::{PalError, PalStreamFormat};
 use crate::capture::{PalCaptureConfig, PalCaptureMode, PalCaptureSink, PalCaptureSinkFactory};
+use crate::device::PalOpenedMeta;
+use crate::pcm_pack::{PcmPackFormat, unpack_pcm_bytes_to_f32};
 use crate::windows_com::{
     AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
-    AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_S_BUFFER_EMPTY, AUDCLNT_SHAREMODE_SHARED,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK, CLSCTX_ALL,
-    CLSID_MM_DEVICE_ENUMERATOR, CoCreateInstance, CoTaskMemGuard, ComPtr, ComScope, E_CAPTURE,
-    E_CONSOLE, E_INVALIDARG, E_RENDER, HandleGuard, IAudioCaptureClientVtbl, IAudioClientVtbl,
-    IID_IAUDIO_CAPTURE_CLIENT, IID_IAUDIO_CLIENT, IID_IMM_DEVICE_ENUMERATOR,
-    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl, WaitForMultipleObjects, hr_succeeded,
+    AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_S_BUFFER_EMPTY, CLSCTX_ALL,
+    CLSID_MM_DEVICE_ENUMERATOR, CoCreateInstance, ComPtr, ComScope, E_CAPTURE, E_RENDER,
+    HandleGuard, IAudioCaptureClientVtbl, IAudioClientVtbl, IID_IAUDIO_CAPTURE_CLIENT,
+    IID_IMM_DEVICE_ENUMERATOR, IMMDeviceEnumeratorVtbl, WaitForMultipleObjects, hr_succeeded,
     map_hresult_to_pal_error,
 };
-use crate::windows_format::{ParsedMixFormat, decode_device_bytes_to_f32, parse_mix_format_ptr};
+use crate::windows_device::resolve_wasapi_endpoint;
+use crate::windows_exclusive::open_wasapi_client;
+use crate::windows_format::{ParsedMixFormat, decode_device_bytes_to_f32};
 use crate::windows_worker::{
     CMD_PAUSE, CMD_RUN, CMD_STOP, STATUS_CLOSED, STATUS_DISCONNECTED, STATUS_PAUSED,
-    STATUS_RUNNING, WindowsSharedState, compute_buffer_duration_hns,
+    STATUS_RUNNING, WindowsSharedState,
 };
 
-const DEFAULT_PERIOD_HNS: i64 = 100_000;
 const EVENT_WAIT_TIMEOUT_MS: u32 = 20;
 const MIN_SCRATCH_FRAMES: usize = 512;
 const MAX_SCRATCH_FRAMES: usize = 16_384;
@@ -35,31 +36,12 @@ pub struct CaptureWorkerStartPayload {
     pub build_sink: PalCaptureSinkFactory,
 }
 
-fn compute_capture_poll_ms(default_period_hns: i64, period_ok: bool) -> u32 {
-    if !period_ok || default_period_hns <= 0 {
+fn compute_capture_poll_ms(period_hns: i64, period_ok: bool) -> u32 {
+    if !period_ok || period_hns <= 0 {
         return 5;
     }
-    let half_ms = default_period_hns / 20_000;
+    let half_ms = period_hns / 20_000;
     half_ms.clamp(2, 10) as u32
-}
-
-fn activate_audio_client(
-    device: &ComPtr<IMMDeviceVtbl>,
-) -> Result<ComPtr<IAudioClientVtbl>, PalError> {
-    let mut raw_client: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe {
-        (device.vtbl().activate)(
-            device.as_ptr(),
-            &IID_IAUDIO_CLIENT,
-            CLSCTX_ALL,
-            core::ptr::null_mut(),
-            &mut raw_client,
-        )
-    };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    ComPtr::<IAudioClientVtbl>::from_raw(raw_client).ok_or(PalError::DeviceUnavailable)
 }
 
 struct ActiveCaptureSession {
@@ -68,124 +50,13 @@ struct ActiveCaptureSession {
     buffer_event: Option<HandleGuard>,
     poll_ms: u32,
     scratch_frames: usize,
-    mix: ParsedMixFormat,
+    stream_format: PalStreamFormat,
+    block_align: usize,
+    exclusive_pack: Option<PcmPackFormat>,
+    shared_mix: Option<ParsedMixFormat>,
+    opened_meta: PalOpenedMeta,
     sink: Box<dyn PalCaptureSink>,
     scratch_f32: Vec<f32>,
-}
-
-fn init_capture_client(
-    device: &ComPtr<IMMDeviceVtbl>,
-    config: &PalCaptureConfig,
-) -> Result<
-    (
-        ComPtr<IAudioClientVtbl>,
-        ParsedMixFormat,
-        Option<HandleGuard>,
-        u32,
-    ),
-    PalError,
-> {
-    let capture_mode = config.windows_capture_mode();
-    let base_flags = match capture_mode {
-        PalCaptureMode::Microphone => 0u32,
-        PalCaptureMode::Loopback => AUDCLNT_STREAMFLAGS_LOOPBACK,
-    };
-
-    let mut client = activate_audio_client(device)?;
-    let mut raw_mix_fmt: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe { (client.vtbl().get_mix_format)(client.as_ptr(), &mut raw_mix_fmt) };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    let mix_guard = CoTaskMemGuard::from_raw(raw_mix_fmt);
-    let mix = unsafe {
-        parse_mix_format_ptr(
-            mix_guard.as_ptr(),
-            config.max_sample_rate(),
-            config.max_channels(),
-        )?
-    };
-
-    let mut default_period_hns: i64 = 0;
-    let mut min_period_hns: i64 = 0;
-    let period_hr = unsafe {
-        (client.vtbl().get_device_period)(
-            client.as_ptr(),
-            &mut default_period_hns,
-            &mut min_period_hns,
-        )
-    };
-    let period_ok = hr_succeeded(period_hr) && default_period_hns > 0;
-    let effective_period = if period_ok {
-        default_period_hns
-    } else {
-        DEFAULT_PERIOD_HNS
-    };
-    let buffer_duration_hns = compute_buffer_duration_hns(
-        config.buffer_frames(),
-        mix.stream_format.sample_rate(),
-        effective_period,
-    );
-    let poll_ms = compute_capture_poll_ms(effective_period, period_ok);
-
-    let (want_event, buffer_event) = match config.windows_drive_mode() {
-        PalDriveMode::EventAsync => (true, Some(HandleGuard::create_event(false)?)),
-        PalDriveMode::Polling => (false, None),
-    };
-    let stream_flags = if want_event {
-        base_flags | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
-    } else {
-        base_flags
-    };
-
-    let init_hr = unsafe {
-        (client.vtbl().initialize)(
-            client.as_ptr(),
-            AUDCLNT_SHAREMODE_SHARED,
-            stream_flags,
-            buffer_duration_hns,
-            0,
-            mix_guard.as_ptr(),
-            core::ptr::null(),
-        )
-    };
-
-    let active_event = if hr_succeeded(init_hr) {
-        if let Some(ev) = buffer_event.as_ref() {
-            let ev_hr = unsafe { (client.vtbl().set_event_handle)(client.as_ptr(), ev.raw()) };
-            if !hr_succeeded(ev_hr) {
-                drop(mix_guard);
-                return Err(map_hresult_to_pal_error(ev_hr));
-            }
-        }
-        buffer_event
-    } else if capture_mode == PalCaptureMode::Loopback && want_event && init_hr == E_INVALIDARG {
-        // 一部ドライバは LOOPBACK | EVENTCALLBACK を拒否するため、同一デバイスから再アクティベートして退避する
-        drop(client);
-        client = activate_audio_client(device)?;
-        let retry_hr = unsafe {
-            (client.vtbl().initialize)(
-                client.as_ptr(),
-                AUDCLNT_SHAREMODE_SHARED,
-                AUDCLNT_STREAMFLAGS_LOOPBACK,
-                buffer_duration_hns,
-                0,
-                mix_guard.as_ptr(),
-                core::ptr::null(),
-            )
-        };
-        if !hr_succeeded(retry_hr) {
-            drop(mix_guard);
-            return Err(map_hresult_to_pal_error(retry_hr));
-        }
-        None
-    } else {
-        drop(mix_guard);
-        return Err(map_hresult_to_pal_error(init_hr));
-    };
-
-    drop(mix_guard);
-    Ok((client, mix, active_event, poll_ms))
 }
 
 fn open_wasapi_capture_session(
@@ -208,37 +79,28 @@ fn open_wasapi_capture_session(
     let enumerator =
         ComPtr::<IMMDeviceEnumeratorVtbl>::from_raw(raw_enum).ok_or(PalError::DeviceUnavailable)?;
 
-    let data_flow = match config.windows_capture_mode() {
-        PalCaptureMode::Microphone => E_CAPTURE,
-        PalCaptureMode::Loopback => E_RENDER,
-    };
-    let mut raw_device: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe {
-        (enumerator.vtbl().get_default_audio_endpoint)(
-            enumerator.as_ptr(),
-            data_flow,
-            E_CONSOLE,
-            &mut raw_device,
-        )
-    };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    let device =
-        ComPtr::<IMMDeviceVtbl>::from_raw(raw_device).ok_or(PalError::DeviceUnavailable)?;
+    let is_loopback = config.windows_capture_mode() == PalCaptureMode::Loopback;
+    let data_flow = if is_loopback { E_RENDER } else { E_CAPTURE };
+    let (device, dev_id, dev_name) =
+        resolve_wasapi_endpoint(&enumerator, data_flow, config.device_selector())?;
 
-    let (client, mix, buffer_event, poll_ms) = init_capture_client(&device, config)?;
-
-    let mut buffer_frames: u32 = 0;
-    let hr = unsafe { (client.vtbl().get_buffer_size)(client.as_ptr(), &mut buffer_frames) };
-    if !hr_succeeded(hr) || buffer_frames == 0 {
-        return Err(PalError::DeviceUnavailable);
-    }
+    let init = open_wasapi_client(
+        &device,
+        config.format(),
+        config.buffer_frames(),
+        config.windows_drive_mode(),
+        config.windows_share_mode(),
+        is_loopback,
+        config.windows_exclusive_period_micros(),
+        config.windows_exclusive_fallback_to_shared(),
+        config.max_sample_rate(),
+        config.max_channels(),
+    )?;
 
     let mut raw_capture: *mut c_void = core::ptr::null_mut();
     let hr = unsafe {
-        (client.vtbl().get_service)(
-            client.as_ptr(),
+        (init.client.vtbl().get_service)(
+            init.client.as_ptr(),
             &IID_IAUDIO_CAPTURE_CLIENT,
             &mut raw_capture,
         )
@@ -249,34 +111,54 @@ fn open_wasapi_capture_session(
     let capture_client = ComPtr::<IAudioCaptureClientVtbl>::from_raw(raw_capture)
         .ok_or(PalError::DeviceUnavailable)?;
 
-    let dev_ch = mix.stream_format.channels() as usize;
-    let scratch_frames = (buffer_frames as usize).clamp(MIN_SCRATCH_FRAMES, MAX_SCRATCH_FRAMES);
+    let dev_ch = init.stream_format.channels() as usize;
+    let scratch_frames =
+        (init.buffer_frames as usize).clamp(MIN_SCRATCH_FRAMES, MAX_SCRATCH_FRAMES);
     let scratch_len = scratch_frames
         .checked_mul(dev_ch)
         .ok_or(PalError::QuotaExceeded)?;
     let scratch_f32 = vec![f32::from_bits(0); scratch_len];
 
-    let sink = build_sink(mix.stream_format)?;
+    let sink = build_sink(init.stream_format)?;
 
-    let hr = unsafe { (client.vtbl().start)(client.as_ptr()) };
+    let hr = unsafe { (init.client.vtbl().start)(init.client.as_ptr()) };
     if !hr_succeeded(hr) {
         return Err(map_hresult_to_pal_error(hr));
     }
 
+    let opened_meta = PalOpenedMeta {
+        device_id: if dev_id.is_empty() {
+            None
+        } else {
+            Some(dev_id)
+        },
+        device_name: if dev_name.is_empty() {
+            None
+        } else {
+            Some(dev_name)
+        },
+        effective_share_mode: init.effective_share_mode,
+        hardware_buffer_frames: Some(init.buffer_frames),
+    };
+
     Ok(ActiveCaptureSession {
-        client,
+        client: init.client,
         capture_client,
-        buffer_event,
-        poll_ms,
+        buffer_event: init.buffer_event,
+        poll_ms: compute_capture_poll_ms(init.effective_period_hns, init.period_ok),
         scratch_frames,
-        mix,
+        stream_format: init.stream_format,
+        block_align: init.block_align,
+        exclusive_pack: init.exclusive_pack,
+        shared_mix: init.shared_mix,
+        opened_meta,
         sink,
         scratch_f32,
     })
 }
 
 fn push_silent_frames(session: &mut ActiveCaptureSession, total_frames: u32) -> bool {
-    let dev_ch = session.mix.stream_format.channels() as usize;
+    let dev_ch = session.stream_format.channels() as usize;
     let mut remaining = total_frames as usize;
     while remaining > 0 {
         let batch_frames = remaining.min(session.scratch_frames);
@@ -300,8 +182,8 @@ fn push_decoded_frames(
     data_ptr: *const u8,
     total_frames: u32,
 ) -> bool {
-    let dev_ch = session.mix.stream_format.channels() as usize;
-    let block_align = session.mix.block_align;
+    let dev_ch = session.stream_format.channels() as usize;
+    let block_align = session.block_align;
     let Some(total_bytes) = (total_frames as usize).checked_mul(block_align) else {
         return false;
     };
@@ -326,12 +208,18 @@ fn push_decoded_frames(
         let Some(out_slice) = session.scratch_f32.get_mut(..sample_len) else {
             return false;
         };
-        decode_device_bytes_to_f32(
-            session.mix.encoding,
-            session.mix.valid_bits_per_sample,
-            in_slice,
-            out_slice,
-        );
+        if let Some(pack) = session.exclusive_pack {
+            let _ = unpack_pcm_bytes_to_f32(pack, in_slice, out_slice);
+        } else if let Some(mix) = session.shared_mix {
+            decode_device_bytes_to_f32(
+                mix.encoding,
+                mix.valid_bits_per_sample,
+                in_slice,
+                out_slice,
+            );
+        } else {
+            return false;
+        }
         session.sink.push_frames_f32(out_slice);
         byte_offset = next_offset;
         remaining = remaining.saturating_sub(batch_frames);
@@ -389,7 +277,6 @@ fn drain_available_packets(
             return true;
         }
 
-        // 不連続・タイムスタンプ異常フラグはストリーム異常終了とせず通常どおり継続する
         let _ignored_flags =
             flags & (AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY | AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR);
         let is_silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || data_ptr.is_null();
@@ -512,7 +399,9 @@ pub unsafe extern "system" fn capture_worker_thread_entry(param: *mut c_void) ->
         }
     };
 
-    shared.publish_init_ok(session.mix.stream_format);
+    let stream_fmt = session.stream_format;
+    let meta = session.opened_meta.clone();
+    shared.publish_init_ok(stream_fmt, meta);
     run_capture_loop(&mut session, &shared);
     drop(session);
     0

@@ -1,8 +1,24 @@
-# dotrs-audio (v0.0.11)
+# dotrs-audio (v0.0.12)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.11）
+## 主な特徴（v0.0.12）
+
+- **デバイス列挙・明示選択 API（OS 非依存 ＋ `VirtualDeviceBus`）**
+  - `enumerate_output_devices` / `enumerate_capture_devices` / `default_output_device` / `default_capture_device` および `*_with_options` を提供し、再生・録音エンドポイントの一覧取得と既定デバイス照会に対応。
+  - `DeviceSelector`（`SystemDefault` / `ById` / `ByNameSubstring`）および `AudioDeviceId` / `AudioDeviceInfo` を追加（空・NUL・制御文字・`max_device_id_bytes` 超過を拒否、`pulse:` / `alsa:` プレフィックス除去・ASCII 大文字小文字非区別部分一致に対応）。
+  - Windows WASAPI（`IMMDeviceEnumerator::EnumAudioEndpoints` ＋ `IPropertyStore` `PKEY_Device_FriendlyName`）、Linux PulseAudio UNIX ソケット（`OP_GET_SINK_INFO_LIST` / `OP_GET_SOURCE_INFO_LIST`）、Linux ALSA（`dlopen` `snd_device_name_hint` → `/proc/asound/pcm` + `/dev/snd` フォールバック）を外部リンクゼロで実装。
+  - 3 環境共通のヘッドレス実機模擬テスト向けに `VirtualDeviceBus` を提供。
+- **切断検知・非ブロッキング自動再接続（`ReconnectPolicy`）**
+  - `ReconnectMode`（`Disabled` / `SameDevice` / `SameDeviceThenDefault` / `SystemDefaultOnly`）と `ReconnectPolicy`（試行回数上限・再試行間隔・枯渇時フォールバック）を `AudioOutputOptions` / `AudioCaptureOptions` / `AudioMixerOptions` へ統合。
+  - 切断検知時に `StreamState::Reconnecting` へ遷移し、`Stopwatch` 間隔で非ブロッキング再接続（または `try_reconnect_now()` による即時試行）を実行。再接続先のレート・チャンネル変化に合わせて内部リサンプラ・チャンネルマッパ・デクリッカを動的再構成。
+  - `AudioMixer` へ `create_with_output` / `open_output` / `attach_output_stream` / `detach_output_stream` / `close_output` および出力状態照会 API を追加。
+- **Windows WASAPI 排他モード（`ShareMode::Exclusive`）**
+  - `WindowsOutputOptions` / `WindowsCaptureOptions` へ `with_exclusive_period_micros` / `with_exclusive_fallback_to_shared` を追加。
+  - 5 形式 PCM パック／アンパック（`Float32` / `Pcm32` / `Pcm24In32` / `Pcm24Packed` / `Pcm16`）、`GetDevicePeriod` 期間交渉、`AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`（`0x88890019`）再アクティベート整列プロトコル、`EventAsync`（`hnsBufferDuration == hnsPeriodicity`）/ `Polling`（`hnsPeriodicity == 0`）、Loopback+Exclusive 拒否、`exclusive_fallback_to_shared` による共有モード自動退避を実装。
+  - 交渉ロジックを `ExclusiveDriverOps` トレイトで純粋抽出し、全 3 環境でステートマシン単体検証を実現。
+
+## 継承機能（v0.0.1〜v0.0.11）
 
 - **Linux ネイティブ録音バックエンド（PulseAudio UNIX ソケット直結 ＋ ALSA `dlopen` / `ioctl` ＋ `LinuxBackendPolicy` 4 モード）**
   - **PulseAudio UNIX ソケット直結録音（`ActiveBackend::PulseSocket`）**：`-lpulse` リンクゼロ（SHM / MEMFD 無効・`MSG_NOSIGNAL` による `SIGPIPE` 抑止）。`GET_SERVER_INFO` による `default_sink_name.monitor` 自動解決（`CaptureMode::Loopback`・拒否時 `@DEFAULT_MONITOR@` 1 回試行・物理マイク誤接続防止）、明示 `fragsize` による低遅延フラグメント受信、分割 `recv` 耐性付き `PulseRecordFramer`、`EventAsync` / `Polling` 駆動、`OP_CORK_RECORD_STREAM` 一時停止・再開、`OP_DELETE_RECORD_STREAM` クリーン終了に対応。
@@ -274,6 +290,36 @@ pub fn capture_linux_loopback() -> Result<alloc::vec::Vec<f32>, AudioError> {
     let _read = stream.read_frames_f32(&mut out)?;
     stream.close();
     Ok(out)
+}
+```
+
+### デバイス列挙・明示選択・自動再接続例（v0.0.12）
+
+```rust
+use dotrs_audio::{
+    AudioError, AudioOutputOptions, AudioOutputStream, DeviceSelector, OutputTarget,
+    ReconnectPolicy, ShareMode, WindowsOutputOptions, enumerate_output_devices,
+};
+
+pub fn open_usb_or_default_exclusive() -> Result<AudioOutputStream, AudioError> {
+    let _devices = enumerate_output_devices()?;
+    let selector = DeviceSelector::create_by_name("usb")?;
+    let policy = ReconnectPolicy::same_or_default()
+        .with_max_attempts(5)
+        .with_retry_interval_ms(200);
+    let opts = AudioOutputOptions::new()
+        .with_sample_rate(48_000)
+        .with_channels(2)
+        .with_target(OutputTarget::Hardware)
+        .with_device(selector)
+        .with_reconnect_policy(policy)
+        .with_windows(
+            WindowsOutputOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_period_micros(10_000)
+                .with_exclusive_fallback_to_shared(true),
+        );
+    AudioOutputStream::create(&opts)
 }
 ```
 

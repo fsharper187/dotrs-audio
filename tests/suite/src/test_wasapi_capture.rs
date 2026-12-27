@@ -59,7 +59,9 @@ fn verify_samples_sanitized(samples: &[f32]) -> Result<(), String> {
 }
 
 fn verify_fallback_to_null(opts: &AudioCaptureOptions, label: &str) -> Result<(), String> {
-    let fb_opts = opts.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+    let fb_opts = opts
+        .clone()
+        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
     let mut fb = AudioCaptureStream::create(&fb_opts)
         .map_err(|_| format!("{label}: FallbackToNull 退避生成に失敗しました"))?;
     if fb.active_target() != CaptureTarget::Null
@@ -122,24 +124,77 @@ pub fn test_wasapi_capture_exclusive_rejection() -> Result<(), String> {
         );
         return Ok(());
     }
-    let expected = AudioErrorKind::UnsupportedFormat;
-    let ex_err = AudioCaptureOptions::new()
+    // Loopback + Exclusive は常に非対応（fallback_to_shared = false 時）
+    let lb_err = AudioCaptureOptions::new()
         .with_target(CaptureTarget::Hardware)
+        .with_capture_mode(CaptureMode::Loopback)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError)
-        .with_windows(WindowsCaptureOptions::new().with_share_mode(ShareMode::Exclusive));
-    if AudioCaptureStream::create(&ex_err).err().map(|e| e.kind()) != Some(expected) {
-        return Err(format!(
-            "Exclusive モード（ReturnError）の拒否種別が不正です (expected={expected:?})"
+        .with_windows(
+            WindowsCaptureOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_fallback_to_shared(false),
+        );
+    if !matches!(
+        AudioCaptureStream::create(&lb_err).err().map(|e| e.kind()),
+        Some(AudioErrorKind::UnsupportedFormat | AudioErrorKind::DeviceUnavailable)
+    ) {
+        return Err(String::from(
+            "Loopback + Exclusive（ReturnError）の拒否種別が不正です",
         ));
     }
-    if is_wasapi_output_implemented() {
-        let ex_fb = ex_err.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
-        if AudioCaptureStream::create(&ex_fb).err().map(|e| e.kind())
-            != Some(AudioErrorKind::UnsupportedFormat)
-        {
-            return Err(String::from(
-                "Exclusive モード（FallbackToNull）が UnsupportedFormat を返しません",
-            ));
+    let lb_fb = lb_err.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+    match AudioCaptureStream::create(&lb_fb) {
+        Ok(mut st) => {
+            let is_null = st.active_target() == CaptureTarget::Null && st.is_fallback_active();
+            st.close();
+            if !is_null {
+                return Err(String::from(
+                    "Loopback + Exclusive（FallbackToNull）で不正な実機オープンが成功しました",
+                ));
+            }
+        }
+        Err(err) => {
+            if err.kind() != AudioErrorKind::UnsupportedFormat {
+                return Err(format!(
+                    "Loopback + Exclusive（FallbackToNull）が UnsupportedFormat を返しません: {:?}",
+                    err.kind()
+                ));
+            }
+        }
+    }
+    // Microphone + Exclusive は成功時は Exclusive、不可時は決定論エラー
+    let mic_ex = AudioCaptureOptions::new()
+        .with_target(CaptureTarget::Hardware)
+        .with_capture_mode(CaptureMode::Microphone)
+        .with_fallback_policy(DeviceFallbackPolicy::ReturnError)
+        .with_windows(
+            WindowsCaptureOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_fallback_to_shared(false),
+        );
+    match AudioCaptureStream::create(&mic_ex) {
+        Ok(mut st) => {
+            if st.effective_share_mode() != ShareMode::Exclusive {
+                st.close();
+                return Err(String::from(
+                    "Microphone + Exclusive 成功時に effective_share_mode が Exclusive ではありません",
+                ));
+            }
+            st.close();
+        }
+        Err(err) => {
+            if !matches!(
+                err.kind(),
+                AudioErrorKind::DeviceInUse
+                    | AudioErrorKind::ExclusiveModeUnavailable
+                    | AudioErrorKind::UnsupportedFormat
+                    | AudioErrorKind::DeviceUnavailable
+            ) {
+                return Err(format!(
+                    "Microphone + Exclusive エラー種別が想定外です: {:?}",
+                    err.kind()
+                ));
+            }
         }
     }
     Ok(())

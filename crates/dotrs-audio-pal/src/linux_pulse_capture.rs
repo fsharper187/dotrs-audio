@@ -7,6 +7,9 @@ use core::sync::atomic::Ordering;
 use crate::backend::{PalActiveBackend, PalDriveMode, PalError, PalStreamFormat};
 use crate::capture::{PalCaptureConfig, PalCaptureMode, PalCaptureSink};
 use crate::capture_codec::{PcmCaptureEncoding, PulseRecordFramer};
+use crate::device::{PalDeviceDirection, PalDeviceSelector};
+use crate::linux_pulse_connect::{connect_pulse_unix_socket, load_pulse_cookie};
+use crate::linux_pulse_devices::query_pulse_list_authed;
 use crate::linux_pulse_proto::{
     CHANNEL_CONTROL, MAX_PULSE_CHANNELS, OP_AUTH, OP_GET_SERVER_INFO, OP_SET_CLIENT_NAME,
     PA_INVALID_INDEX, PA_VOLUME_NORM, PROTOCOL_VERSION_MASK, PROTOCOL_VERSION_TARGET, TagReader,
@@ -18,8 +21,7 @@ use crate::linux_pulse_worker::{
 };
 use crate::linux_sys::{
     COOKIE_LEN, EAGAIN, EINTR, EWOULDBLOCK, FdGuard, HANDSHAKE_TIMEOUT_MS, POLLERR, POLLHUP,
-    POLLIN, POLLNVAL, PollFd, connect_pulse_unix_socket, last_errno, load_pulse_cookie,
-    now_monotonic_ms, poll_fds,
+    POLLIN, POLLNVAL, PollFd, last_errno, now_monotonic_ms, poll_fds,
 };
 
 pub(crate) const OP_CREATE_RECORD_STREAM: u32 = 5;
@@ -292,8 +294,64 @@ pub(crate) fn negotiate_record_stream(
         ),
     };
 
-    let source_candidates =
-        build_source_candidates(config.linux_capture_mode(), default_sink.as_deref());
+    let source_candidates = match config.device_selector() {
+        PalDeviceSelector::SystemDefault => {
+            build_source_candidates(config.linux_capture_mode(), default_sink.as_deref())
+        }
+        PalDeviceSelector::ById(id) => {
+            if id.starts_with("alsa:") {
+                return Err(PalError::DeviceNotFound);
+            }
+            let raw = id.strip_prefix("pulse:").unwrap_or(id.as_str());
+            if raw.is_empty() {
+                return Err(PalError::DeviceNotFound);
+            }
+            if config.linux_capture_mode() == PalCaptureMode::Loopback && !raw.ends_with(".monitor")
+            {
+                let mut mon = String::with_capacity(raw.len().saturating_add(8));
+                mon.push_str(raw);
+                mon.push_str(".monitor");
+                vec![Some(mon)]
+            } else {
+                vec![Some(String::from(raw))]
+            }
+        }
+        PalDeviceSelector::ByNameSubstring(_) => {
+            let dir = match config.linux_capture_mode() {
+                PalCaptureMode::Loopback => PalDeviceDirection::Output,
+                PalCaptureMode::Microphone => PalDeviceDirection::Capture,
+            };
+            let list = query_pulse_list_authed(
+                sock,
+                &mut tag_id,
+                negotiated_ver,
+                dir,
+                default_sink.as_deref(),
+                deadline_ms,
+            )?;
+            let mut matched: Option<String> = None;
+            for dev in list {
+                if config.device_selector().matches_info(&dev) {
+                    let raw = dev.id.strip_prefix("pulse:").unwrap_or(dev.id.as_str());
+                    if config.linux_capture_mode() == PalCaptureMode::Loopback
+                        && !raw.ends_with(".monitor")
+                    {
+                        let mut mon = String::with_capacity(raw.len().saturating_add(8));
+                        mon.push_str(raw);
+                        mon.push_str(".monitor");
+                        matched = Some(mon);
+                    } else {
+                        matched = Some(String::from(raw));
+                    }
+                    break;
+                }
+            }
+            let Some(name) = matched else {
+                return Err(PalError::DeviceNotFound);
+            };
+            vec![Some(name)]
+        }
+    };
     let fmt_candidates: [(u8, usize); 2] = [(PA_SAMPLE_FLOAT32LE, 4), (PA_SAMPLE_S16LE, 2)];
 
     let mut reply_opt: Option<Vec<u8>> = None;

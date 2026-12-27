@@ -4,8 +4,9 @@ use core::ffi::c_void;
 use core::sync::atomic::Ordering;
 
 use crate::backend::{
-    PalBackendStatus, PalError, PalHardwareConfig, PalShareMode, PalSourceFactory, PalStreamFormat,
+    PalBackendStatus, PalError, PalHardwareConfig, PalSourceFactory, PalStreamFormat,
 };
+use crate::device::PalOpenedMeta;
 use crate::windows_com::{CreateThread, WorkerThreadGuard};
 use crate::windows_worker::{
     CMD_PAUSE, CMD_RUN, CMD_STOP, STATUS_CLOSED, STATUS_DISCONNECTED, STATUS_PAUSED,
@@ -14,9 +15,10 @@ use crate::windows_worker::{
 
 const CONTROL_ACK_TIMEOUT_MS: u32 = 200;
 
-/// Windows WASAPI 共有モード出力シンクです（専用ワーカースレッドを RAII 管理）。
+/// Windows WASAPI 共有・排他モード出力シンクです（専用ワーカースレッドを RAII 管理）。
 pub struct WindowsPalSink {
     format: PalStreamFormat,
+    opened_meta: PalOpenedMeta,
     shared: Arc<WindowsSharedState>,
     thread: Option<WorkerThreadGuard>,
 }
@@ -25,6 +27,11 @@ impl WindowsPalSink {
     /// デバイス側で確定したストリーム形式を返します。
     pub const fn format(&self) -> PalStreamFormat {
         self.format
+    }
+
+    /// オープン時に確定したデバイス・共有モードメタ情報を返します。
+    pub const fn opened_meta(&self) -> &PalOpenedMeta {
+        &self.opened_meta
     }
 
     /// 現在のバックエンド稼働状態を返します。
@@ -94,7 +101,7 @@ impl Drop for WindowsPalSink {
     }
 }
 
-/// Windows WASAPI 共有モードハードウェア出力を開きます。
+/// Windows WASAPI ハードウェア出力を開きます（共有・排他モード・明示デバイス対応）。
 pub fn open_hardware_sink_with_source(
     config: &PalHardwareConfig,
     build_source: PalSourceFactory,
@@ -103,14 +110,11 @@ pub fn open_hardware_sink_with_source(
     if fmt.sample_rate() == 0 || fmt.channels() == 0 || config.buffer_frames() == 0 {
         return Err(PalError::InvalidConfig);
     }
-    if config.windows_share_mode() == PalShareMode::Exclusive {
-        return Err(PalError::UnsupportedFormat);
-    }
 
     let shared = Arc::new(WindowsSharedState::create()?);
     let payload = Box::new(WorkerStartPayload {
         shared: Arc::clone(&shared),
-        config: *config,
+        config: config.clone(),
         build_source,
     });
     let raw_payload = Box::into_raw(payload).cast::<c_void>();
@@ -133,8 +137,9 @@ pub fn open_hardware_sink_with_source(
     };
 
     match shared.wait_init_result() {
-        Ok(actual_format) => Ok(WindowsPalSink {
+        Ok((actual_format, opened_meta)) => Ok(WindowsPalSink {
             format: actual_format,
+            opened_meta,
             shared,
             thread: Some(thread),
         }),

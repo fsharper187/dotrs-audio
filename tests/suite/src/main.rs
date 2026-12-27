@@ -8,12 +8,15 @@ extern crate alloc;
 mod test_alsa;
 mod test_capture;
 mod test_capture_safety;
+mod test_devices;
+mod test_exclusive;
 mod test_linux_capture;
 mod test_mixer_core;
 mod test_mixer_stream;
 mod test_mml_sequencer;
 mod test_options;
 mod test_pulse;
+mod test_reconnect;
 mod test_ring;
 mod test_safety_stream;
 mod test_sequencer_mixer;
@@ -429,6 +432,66 @@ fn suite_main() -> i32 {
     run_case(
         "Linux 録音 安全弁1（16kHz/1ch・48kHz/2ch）と一時停止/切断/終了安全性",
         test_linux_capture::test_linux_capture_resample_and_lifecycle,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "デバイス ID / DeviceSelector 検証・正規化・マッチング",
+        test_devices::test_device_id_selector_validation_and_matching,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "VirtualDeviceBus 列挙・明示選択・リサンプル 0 ULP・ミキサー統合",
+        test_devices::test_virtual_bus_enumeration_selection_and_resample,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "実 OS デバイス列挙・明示 ID オープン・Linux Pulse 模擬検証",
+        test_devices::test_os_device_enumeration_and_mocks,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "自動再接続 Disabled 後方互換性（ReturnError / FallbackToNull）",
+        test_reconnect::test_reconnect_disabled_backward_compat,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "自動再接続 ヘッドホン抜去フェイルオーバー・動的再構成",
+        test_reconnect::test_headset_unplug_failover_and_dynamic_reconfigure,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "自動再接続 同一デバイス一時瞬断復帰・試行上限枯渇遷移",
+        test_reconnect::test_same_device_transient_reconnect_and_exhaustion,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "自動再接続 録音ストリーム切替・Linux Pulse ソケット再接続模擬検証",
+        test_reconnect::test_capture_reconnect_and_linux_socket_mock,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI 排他 PCM 5 形式 0 ULP 決定論往復・サニタイズ",
+        test_exclusive::test_pcm_five_formats_zero_ulp_roundtrip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI 排他交渉ステートマシン（0x88890019 再試行・退避）",
+        test_exclusive::test_exclusive_negotiator_state_machine,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI 排他モード実機プローブ（出力・共有退避・Loopback 拒否）",
+        test_exclusive::test_windows_exclusive_live_probe,
         &mut passed,
         &mut failed,
     );

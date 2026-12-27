@@ -18,6 +18,7 @@ pub struct AudioQuota {
     max_mml_loop_depth: usize,
     max_mml_loop_iterations: u32,
     max_capture_memory_frames: usize,
+    max_device_id_bytes: usize,
 }
 
 impl Default for AudioQuota {
@@ -45,6 +46,7 @@ impl AudioQuota {
             max_mml_loop_depth: 8,
             max_mml_loop_iterations: 256,
             max_capture_memory_frames: 1_048_576,
+            max_device_id_bytes: 512,
         }
     }
 
@@ -144,6 +146,12 @@ impl AudioQuota {
         self
     }
 
+    /// デバイス ID および検索クエリの最大バイト数を設定します。
+    pub const fn with_max_device_id_bytes(mut self, max_device_id_bytes: usize) -> Self {
+        self.max_device_id_bytes = max_device_id_bytes;
+        self
+    }
+
     /// 最大サンプルレート（Hz）を返します。
     pub const fn max_sample_rate(&self) -> u32 {
         self.max_sample_rate
@@ -217,6 +225,11 @@ impl AudioQuota {
     /// 録音 Memory バックエンドの最大保持フレーム数を返します。
     pub const fn max_capture_memory_frames(&self) -> usize {
         self.max_capture_memory_frames
+    }
+
+    /// デバイス ID および検索クエリの最大バイト数を返します。
+    pub const fn max_device_id_bytes(&self) -> usize {
+        self.max_device_id_bytes
     }
 
     /// サンプルレートが妥当かつクォータ以内かを検証します。
@@ -415,6 +428,23 @@ impl AudioQuota {
             return Err(AudioError::new(
                 AudioErrorKind::QuotaExceeded,
                 "録音メモリ入力フレーム数がクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// デバイス ID または検索文字列のバイト長が妥当かつクォータ以内かを検証します。
+    pub const fn validate_device_id_bytes(&self, bytes: usize) -> Result<(), AudioError> {
+        if bytes == 0 {
+            return Err(AudioError::new(
+                AudioErrorKind::InvalidParameter,
+                "デバイス識別子または検索文字列は空にできません",
+            ));
+        }
+        if bytes > self.max_device_id_bytes {
+            return Err(AudioError::new(
+                AudioErrorKind::QuotaExceeded,
+                "デバイス識別子または検索文字列がクォータ上限を超過しました",
             ));
         }
         Ok(())

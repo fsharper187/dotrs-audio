@@ -2,21 +2,25 @@ use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 
 use crate::backend::{
-    PalBackendStatus, PalDriveMode, PalError, PalFrameSource, PalHardwareConfig, PalSampleFormat,
+    PalBackendStatus, PalError, PalFrameSource, PalHardwareConfig, PalSampleFormat, PalShareMode,
     PalSourceFactory, PalStreamFormat,
 };
+use crate::device::PalOpenedMeta;
+use crate::pcm_pack::{PcmPackFormat, pack_f32_to_pcm_bytes};
 use crate::windows_com::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    CLSCTX_ALL, CLSID_MM_DEVICE_ENUMERATOR, CoCreateInstance, CoTaskMemGuard, ComPtr, ComScope,
-    E_CONSOLE, E_RENDER, HandleGuard, IAudioClientVtbl, IAudioRenderClientVtbl, IID_IAUDIO_CLIENT,
-    IID_IAUDIO_RENDER_CLIENT, IID_IMM_DEVICE_ENUMERATOR, IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
-    INFINITE, WaitForMultipleObjects, hr_succeeded, map_hresult_to_pal_error,
+    AUDCLNT_BUFFERFLAGS_SILENT, CLSCTX_ALL, CLSID_MM_DEVICE_ENUMERATOR, CoCreateInstance, ComPtr,
+    ComScope, E_RENDER, HandleGuard, IAudioClientVtbl, IAudioRenderClientVtbl,
+    IID_IAUDIO_RENDER_CLIENT, IID_IMM_DEVICE_ENUMERATOR, IMMDeviceEnumeratorVtbl, INFINITE,
+    WaitForMultipleObjects, hr_succeeded, map_hresult_to_pal_error,
 };
-use crate::windows_format::{ParsedMixFormat, encode_f32_to_device_bytes, parse_mix_format_ptr};
+use crate::windows_device::resolve_wasapi_endpoint;
+use crate::windows_exclusive::open_wasapi_client;
+use crate::windows_format::{ParsedMixFormat, encode_f32_to_device_bytes};
 
 pub const CMD_RUN: u8 = 0;
 pub const CMD_PAUSE: u8 = 1;
@@ -30,21 +34,47 @@ pub const STATUS_CLOSED: u8 = 3;
 const INIT_PENDING: u8 = 0;
 const INIT_OK: u8 = 1;
 const INIT_ERR_BACKEND_UNAVAILABLE: u8 = 2;
-const INIT_ERR_DEVICE_UNAVAILABLE: u8 = 3;
-const INIT_ERR_INVALID_CONFIG: u8 = 4;
-const INIT_ERR_QUOTA_EXCEEDED: u8 = 5;
-const INIT_ERR_STREAM_DISCONNECTED: u8 = 6;
-const INIT_ERR_UNSUPPORTED_FORMAT: u8 = 7;
+const INIT_ERR_DEVICE_IN_USE: u8 = 3;
+const INIT_ERR_DEVICE_NOT_FOUND: u8 = 4;
+const INIT_ERR_DEVICE_UNAVAILABLE: u8 = 5;
+const INIT_ERR_EXCLUSIVE_UNAVAILABLE: u8 = 6;
+const INIT_ERR_INVALID_CONFIG: u8 = 7;
+const INIT_ERR_QUOTA_EXCEEDED: u8 = 8;
+const INIT_ERR_STREAM_DISCONNECTED: u8 = 9;
+const INIT_ERR_UNSUPPORTED_FORMAT: u8 = 10;
 
 const SAMPLE_FMT_F32: u8 = 0;
 const SAMPLE_FMT_I16: u8 = 1;
 const SAMPLE_FMT_I24: u8 = 2;
 const SAMPLE_FMT_I32: u8 = 3;
 
-const MIN_BUFFER_HNS: i64 = 200_000;
-const MAX_BUFFER_HNS: i64 = 20_000_000;
-const DEFAULT_PERIOD_HNS: i64 = 100_000;
 const WATCHDOG_TIMEOUT_MS: u32 = 100;
+
+/// ワーカースレッドが初期化完了前に 1 度だけ書き込み、メインスレッドが `Acquire` 後に読み出すスロットです。
+struct InitMetaSlot {
+    cell: UnsafeCell<PalOpenedMeta>,
+}
+
+unsafe impl Send for InitMetaSlot {}
+unsafe impl Sync for InitMetaSlot {}
+
+impl InitMetaSlot {
+    const fn new() -> Self {
+        Self {
+            cell: UnsafeCell::new(PalOpenedMeta::new()),
+        }
+    }
+
+    fn write_once(&self, meta: PalOpenedMeta) {
+        unsafe {
+            *self.cell.get() = meta;
+        }
+    }
+
+    fn take_after_acquire(&self) -> PalOpenedMeta {
+        unsafe { core::mem::take(&mut *self.cell.get()) }
+    }
+}
 
 /// メインスレッドと WASAPI 専用ワーカースレッド間の Lock-Free 共有状態です。
 pub struct WindowsSharedState {
@@ -52,6 +82,7 @@ pub struct WindowsSharedState {
     init_rate: AtomicU32,
     init_channels: AtomicU16,
     init_sample_fmt: AtomicU8,
+    init_meta: InitMetaSlot,
     pub desired_command: AtomicU8,
     pub worker_status: AtomicU8,
     pub rendered_frames: AtomicU64,
@@ -71,6 +102,7 @@ impl WindowsSharedState {
             init_rate: AtomicU32::new(0),
             init_channels: AtomicU16::new(0),
             init_sample_fmt: AtomicU8::new(SAMPLE_FMT_F32),
+            init_meta: InitMetaSlot::new(),
             desired_command: AtomicU8::new(CMD_RUN),
             worker_status: AtomicU8::new(STATUS_RUNNING),
             rendered_frames: AtomicU64::new(0),
@@ -80,7 +112,7 @@ impl WindowsSharedState {
         })
     }
 
-    pub(crate) fn publish_init_ok(&self, fmt: PalStreamFormat) {
+    pub(crate) fn publish_init_ok(&self, fmt: PalStreamFormat, meta: PalOpenedMeta) {
         let code = match fmt.sample_format() {
             PalSampleFormat::F32 => SAMPLE_FMT_F32,
             PalSampleFormat::I16 => SAMPLE_FMT_I16,
@@ -90,6 +122,7 @@ impl WindowsSharedState {
         self.init_rate.store(fmt.sample_rate(), Ordering::Relaxed);
         self.init_channels.store(fmt.channels(), Ordering::Relaxed);
         self.init_sample_fmt.store(code, Ordering::Relaxed);
+        self.init_meta.write_once(meta);
         self.init_code.store(INIT_OK, Ordering::Release);
         self.init_event.set();
     }
@@ -97,7 +130,10 @@ impl WindowsSharedState {
     pub(crate) fn publish_init_err(&self, err: PalError) {
         let code = match err {
             PalError::BackendUnavailable => INIT_ERR_BACKEND_UNAVAILABLE,
+            PalError::DeviceInUse => INIT_ERR_DEVICE_IN_USE,
+            PalError::DeviceNotFound => INIT_ERR_DEVICE_NOT_FOUND,
             PalError::DeviceUnavailable => INIT_ERR_DEVICE_UNAVAILABLE,
+            PalError::ExclusiveModeUnavailable => INIT_ERR_EXCLUSIVE_UNAVAILABLE,
             PalError::InvalidConfig => INIT_ERR_INVALID_CONFIG,
             PalError::QuotaExceeded => INIT_ERR_QUOTA_EXCEEDED,
             PalError::StreamDisconnected => INIT_ERR_STREAM_DISCONNECTED,
@@ -109,13 +145,16 @@ impl WindowsSharedState {
         self.init_event.set();
     }
 
-    /// ワーカースレッドの初期化完了を同期待機して確定形式またはエラーを返します。
-    pub fn wait_init_result(&self) -> Result<PalStreamFormat, PalError> {
+    /// ワーカースレッドの初期化完了を同期待機して確定形式とメタ情報を返します。
+    pub fn wait_init_result(&self) -> Result<(PalStreamFormat, PalOpenedMeta), PalError> {
         self.wait_init_result_timeout(INFINITE)
     }
 
     /// 指定タイムアウト（ms）上限でワーカースレッドの初期化完了を待機します。
-    pub fn wait_init_result_timeout(&self, timeout_ms: u32) -> Result<PalStreamFormat, PalError> {
+    pub fn wait_init_result_timeout(
+        &self,
+        timeout_ms: u32,
+    ) -> Result<(PalStreamFormat, PalOpenedMeta), PalError> {
         if self.init_event.wait(timeout_ms) != 0 {
             return Err(PalError::DeviceUnavailable);
         }
@@ -127,13 +166,20 @@ impl WindowsSharedState {
                     SAMPLE_FMT_I32 => PalSampleFormat::I32,
                     _ => PalSampleFormat::F32,
                 };
-                Ok(PalStreamFormat::new(
-                    self.init_rate.load(Ordering::Relaxed),
-                    self.init_channels.load(Ordering::Relaxed),
-                    sample_fmt,
+                let meta = self.init_meta.take_after_acquire();
+                Ok((
+                    PalStreamFormat::new(
+                        self.init_rate.load(Ordering::Relaxed),
+                        self.init_channels.load(Ordering::Relaxed),
+                        sample_fmt,
+                    ),
+                    meta,
                 ))
             }
             INIT_ERR_BACKEND_UNAVAILABLE => Err(PalError::BackendUnavailable),
+            INIT_ERR_DEVICE_IN_USE => Err(PalError::DeviceInUse),
+            INIT_ERR_DEVICE_NOT_FOUND => Err(PalError::DeviceNotFound),
+            INIT_ERR_EXCLUSIVE_UNAVAILABLE => Err(PalError::ExclusiveModeUnavailable),
             INIT_ERR_INVALID_CONFIG => Err(PalError::InvalidConfig),
             INIT_ERR_QUOTA_EXCEEDED => Err(PalError::QuotaExceeded),
             INIT_ERR_STREAM_DISCONNECTED => Err(PalError::StreamDisconnected),
@@ -160,25 +206,11 @@ pub struct WorkerStartPayload {
     pub build_source: PalSourceFactory,
 }
 
-pub(crate) fn compute_buffer_duration_hns(
-    requested_frames: usize,
-    sample_rate: u32,
-    default_period_hns: i64,
-) -> i64 {
-    let rate = sample_rate.max(1) as u128;
-    let req_hns_raw = (requested_frames as u128).saturating_mul(10_000_000) / rate;
-    let req_hns = i64::try_from(req_hns_raw).unwrap_or(MAX_BUFFER_HNS);
-    let min_from_period = default_period_hns.saturating_mul(2).max(MIN_BUFFER_HNS);
-    req_hns
-        .max(min_from_period)
-        .clamp(MIN_BUFFER_HNS, MAX_BUFFER_HNS)
-}
-
-fn compute_poll_interval_ms(default_period_hns: i64, period_ok: bool) -> u32 {
-    if !period_ok || default_period_hns <= 0 {
+fn compute_poll_interval_ms(period_hns: i64, period_ok: bool) -> u32 {
+    if !period_ok || period_hns <= 0 {
         return 5;
     }
-    let half_ms = default_period_hns / 20_000;
+    let half_ms = period_hns / 20_000;
     half_ms.clamp(1, 10) as u32
 }
 
@@ -188,7 +220,12 @@ struct ActiveSession {
     buffer_event: Option<HandleGuard>,
     poll_ms: u32,
     buffer_frames: u32,
-    mix: ParsedMixFormat,
+    stream_format: PalStreamFormat,
+    block_align: usize,
+    exclusive_pack: Option<PcmPackFormat>,
+    shared_mix: Option<ParsedMixFormat>,
+    effective_share_mode: PalShareMode,
+    opened_meta: PalOpenedMeta,
     source: Box<dyn PalFrameSource>,
     scratch_f32: Vec<f32>,
 }
@@ -213,112 +250,29 @@ fn open_wasapi_session(
     let enumerator =
         ComPtr::<IMMDeviceEnumeratorVtbl>::from_raw(raw_enum).ok_or(PalError::DeviceUnavailable)?;
 
-    let mut raw_device: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe {
-        (enumerator.vtbl().get_default_audio_endpoint)(
-            enumerator.as_ptr(),
-            E_RENDER,
-            E_CONSOLE,
-            &mut raw_device,
-        )
-    };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    let device =
-        ComPtr::<IMMDeviceVtbl>::from_raw(raw_device).ok_or(PalError::DeviceUnavailable)?;
+    let (device, dev_id, dev_name) =
+        resolve_wasapi_endpoint(&enumerator, E_RENDER, config.device_selector())?;
 
-    let mut raw_client: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe {
-        (device.vtbl().activate)(
-            device.as_ptr(),
-            &IID_IAUDIO_CLIENT,
-            CLSCTX_ALL,
-            core::ptr::null_mut(),
-            &mut raw_client,
-        )
-    };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    let client =
-        ComPtr::<IAudioClientVtbl>::from_raw(raw_client).ok_or(PalError::DeviceUnavailable)?;
-
-    let mut raw_mix_fmt: *mut c_void = core::ptr::null_mut();
-    let hr = unsafe { (client.vtbl().get_mix_format)(client.as_ptr(), &mut raw_mix_fmt) };
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-    let mix_guard = CoTaskMemGuard::from_raw(raw_mix_fmt);
-    let mix = unsafe {
-        parse_mix_format_ptr(
-            mix_guard.as_ptr(),
-            config.max_sample_rate(),
-            config.max_channels(),
-        )?
-    };
-
-    let mut default_period_hns: i64 = 0;
-    let mut min_period_hns: i64 = 0;
-    let period_hr = unsafe {
-        (client.vtbl().get_device_period)(
-            client.as_ptr(),
-            &mut default_period_hns,
-            &mut min_period_hns,
-        )
-    };
-    let period_ok = hr_succeeded(period_hr) && default_period_hns > 0;
-    let effective_period = if period_ok {
-        default_period_hns
-    } else {
-        DEFAULT_PERIOD_HNS
-    };
-    let buffer_duration_hns = compute_buffer_duration_hns(
+    let init = open_wasapi_client(
+        &device,
+        config.format(),
         config.buffer_frames(),
-        mix.stream_format.sample_rate(),
-        effective_period,
-    );
-
-    let (stream_flags, buffer_event) = match config.windows_drive_mode() {
-        PalDriveMode::EventAsync => (
-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-            Some(HandleGuard::create_event(false)?),
-        ),
-        PalDriveMode::Polling => (0, None),
-    };
-
-    let hr = unsafe {
-        (client.vtbl().initialize)(
-            client.as_ptr(),
-            AUDCLNT_SHAREMODE_SHARED,
-            stream_flags,
-            buffer_duration_hns,
-            0,
-            mix_guard.as_ptr(),
-            core::ptr::null(),
-        )
-    };
-    drop(mix_guard);
-    if !hr_succeeded(hr) {
-        return Err(map_hresult_to_pal_error(hr));
-    }
-
-    if let Some(ev) = buffer_event.as_ref() {
-        let hr = unsafe { (client.vtbl().set_event_handle)(client.as_ptr(), ev.raw()) };
-        if !hr_succeeded(hr) {
-            return Err(map_hresult_to_pal_error(hr));
-        }
-    }
-
-    let mut buffer_frames: u32 = 0;
-    let hr = unsafe { (client.vtbl().get_buffer_size)(client.as_ptr(), &mut buffer_frames) };
-    if !hr_succeeded(hr) || buffer_frames == 0 {
-        return Err(PalError::DeviceUnavailable);
-    }
+        config.windows_drive_mode(),
+        config.windows_share_mode(),
+        false,
+        config.windows_exclusive_period_micros(),
+        config.windows_exclusive_fallback_to_shared(),
+        config.max_sample_rate(),
+        config.max_channels(),
+    )?;
 
     let mut raw_render: *mut c_void = core::ptr::null_mut();
     let hr = unsafe {
-        (client.vtbl().get_service)(client.as_ptr(), &IID_IAUDIO_RENDER_CLIENT, &mut raw_render)
+        (init.client.vtbl().get_service)(
+            init.client.as_ptr(),
+            &IID_IAUDIO_RENDER_CLIENT,
+            &mut raw_render,
+        )
     };
     if !hr_succeeded(hr) {
         return Err(map_hresult_to_pal_error(hr));
@@ -326,17 +280,20 @@ fn open_wasapi_session(
     let render_client = ComPtr::<IAudioRenderClientVtbl>::from_raw(raw_render)
         .ok_or(PalError::DeviceUnavailable)?;
 
-    let scratch_len = (buffer_frames as usize)
-        .checked_mul(mix.stream_format.channels() as usize)
+    let scratch_len = (init.buffer_frames as usize)
+        .checked_mul(init.stream_format.channels() as usize)
         .ok_or(PalError::QuotaExceeded)?;
     let scratch_f32 = vec![f32::from_bits(0); scratch_len];
-    let source = build_source(mix.stream_format)?;
+    let source = build_source(init.stream_format)?;
 
-    // 初回バッファを無音でプライミングして起動直後のアンダーランを回避する
-    let prime_frames_raw = ((mix.stream_format.sample_rate() as u128)
-        .saturating_mul(effective_period as u128)
-        / 10_000_000) as u32;
-    let prime_frames = prime_frames_raw.clamp(1, buffer_frames);
+    let prime_frames = if init.effective_share_mode == PalShareMode::Exclusive {
+        init.buffer_frames
+    } else {
+        let prime_raw = ((init.stream_format.sample_rate() as u128)
+            .saturating_mul(init.effective_period_hns as u128)
+            / 10_000_000) as u32;
+        prime_raw.clamp(1, init.buffer_frames)
+    };
     let mut prime_ptr: *mut u8 = core::ptr::null_mut();
     let hr = unsafe {
         (render_client.vtbl().get_buffer)(render_client.as_ptr(), prime_frames, &mut prime_ptr)
@@ -355,44 +312,68 @@ fn open_wasapi_session(
         return Err(map_hresult_to_pal_error(hr));
     }
 
-    let hr = unsafe { (client.vtbl().start)(client.as_ptr()) };
+    let hr = unsafe { (init.client.vtbl().start)(init.client.as_ptr()) };
     if !hr_succeeded(hr) {
         return Err(map_hresult_to_pal_error(hr));
     }
 
+    let opened_meta = PalOpenedMeta {
+        device_id: if dev_id.is_empty() {
+            None
+        } else {
+            Some(dev_id)
+        },
+        device_name: if dev_name.is_empty() {
+            None
+        } else {
+            Some(dev_name)
+        },
+        effective_share_mode: init.effective_share_mode,
+        hardware_buffer_frames: Some(init.buffer_frames),
+    };
+
     Ok(ActiveSession {
-        client,
+        client: init.client,
         render_client,
-        buffer_event,
-        poll_ms: compute_poll_interval_ms(effective_period, period_ok),
-        buffer_frames,
-        mix,
+        buffer_event: init.buffer_event,
+        poll_ms: compute_poll_interval_ms(init.effective_period_hns, init.period_ok),
+        buffer_frames: init.buffer_frames,
+        stream_format: init.stream_format,
+        block_align: init.block_align,
+        exclusive_pack: init.exclusive_pack,
+        shared_mix: init.shared_mix,
+        effective_share_mode: init.effective_share_mode,
+        opened_meta,
         source,
         scratch_f32,
     })
 }
 
 fn render_available_frames(session: &mut ActiveSession, shared: &WindowsSharedState) -> bool {
-    let mut padding: u32 = 0;
-    let hr = unsafe {
-        (session.client.vtbl().get_current_padding)(session.client.as_ptr(), &mut padding)
+    let avail = if session.effective_share_mode == PalShareMode::Exclusive
+        && session.buffer_event.is_some()
+    {
+        session.buffer_frames
+    } else {
+        let mut padding: u32 = 0;
+        let hr = unsafe {
+            (session.client.vtbl().get_current_padding)(session.client.as_ptr(), &mut padding)
+        };
+        if !hr_succeeded(hr) {
+            return false;
+        }
+        session.buffer_frames.saturating_sub(padding)
     };
-    if !hr_succeeded(hr) {
-        return false;
-    }
-    let avail = session.buffer_frames.saturating_sub(padding);
     if avail == 0 || shared.desired_command.load(Ordering::Acquire) != CMD_RUN {
         return true;
     }
 
-    let ch = session.mix.stream_format.channels() as usize;
-    let sample_len = match (avail as usize).checked_mul(ch) {
-        Some(len) => len,
-        None => return false,
+    let ch = session.stream_format.channels() as usize;
+    let Some(sample_len) = (avail as usize).checked_mul(ch) else {
+        return false;
     };
-    let byte_len = match (avail as usize).checked_mul(session.mix.block_align) {
-        Some(len) => len,
-        None => return false,
+    let Some(byte_len) = (avail as usize).checked_mul(session.block_align) else {
+        return false;
     };
     let Some(f32_slice) = session.scratch_f32.get_mut(..sample_len) else {
         return false;
@@ -412,7 +393,13 @@ fn render_available_frames(session: &mut ActiveSession, shared: &WindowsSharedSt
 
     session.source.render_frames_f32(f32_slice);
     let out_bytes = unsafe { core::slice::from_raw_parts_mut(data_ptr, byte_len) };
-    encode_f32_to_device_bytes(session.mix.encoding, f32_slice, out_bytes);
+    if let Some(pack) = session.exclusive_pack {
+        let _ = pack_f32_to_pcm_bytes(pack, f32_slice, out_bytes);
+    } else if let Some(mix) = session.shared_mix {
+        encode_f32_to_device_bytes(mix.encoding, f32_slice, out_bytes);
+    } else {
+        return false;
+    }
 
     let hr = unsafe {
         (session.render_client.vtbl().release_buffer)(session.render_client.as_ptr(), avail, 0)
@@ -523,7 +510,9 @@ pub unsafe extern "system" fn worker_thread_entry(param: *mut c_void) -> u32 {
         }
     };
 
-    shared.publish_init_ok(session.mix.stream_format);
+    let stream_fmt = session.stream_format;
+    let meta = session.opened_meta.clone();
+    shared.publish_init_ok(stream_fmt, meta);
     run_render_loop(&mut session, &shared);
     drop(session);
     0

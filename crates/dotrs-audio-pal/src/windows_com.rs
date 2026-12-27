@@ -20,6 +20,7 @@ pub const E_RENDER: u32 = 0;
 pub const E_CAPTURE: u32 = 1;
 pub const E_CONSOLE: u32 = 0;
 pub const AUDCLNT_SHAREMODE_SHARED: u32 = 0;
+pub const AUDCLNT_SHAREMODE_EXCLUSIVE: u32 = 1;
 pub const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
 pub const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
 pub const AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY: u32 = 0x1;
@@ -30,9 +31,15 @@ pub const AUDCLNT_S_BUFFER_EMPTY: HResult = 0x0889_0001;
 pub const AUDCLNT_E_DEVICE_INVALIDATED: HResult = 0x8889_0004u32 as i32;
 pub const AUDCLNT_E_UNSUPPORTED_FORMAT: HResult = 0x8889_0008u32 as i32;
 pub const AUDCLNT_E_DEVICE_IN_USE: HResult = 0x8889_000Au32 as i32;
+pub const AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED: HResult = 0x8889_000Eu32 as i32;
 pub const AUDCLNT_E_ENDPOINT_CREATE_FAILED: HResult = 0x8889_000Fu32 as i32;
 pub const AUDCLNT_E_SERVICE_NOT_RUNNING: HResult = 0x8889_0010u32 as i32;
+pub const AUDCLNT_E_CPUUSAGE_EXCEEDED: HResult = 0x8889_0017u32 as i32;
 pub const AUDCLNT_E_RESOURCES_INVALIDATED: HResult = 0x8889_0026u32 as i32;
+
+pub const DEVICE_STATE_ACTIVE: u32 = 0x0000_0001;
+pub const STGM_READ: u32 = 0x0000_0000;
+pub const VT_LPWSTR: u16 = 31;
 
 pub const INFINITE: u32 = 0xFFFF_FFFF;
 pub const WAIT_FAILED: u32 = 0xFFFF_FFFF;
@@ -81,6 +88,46 @@ pub const IID_IAUDIO_CAPTURE_CLIENT: ComGuid = ComGuid {
     data4: [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
 };
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PropertyKey {
+    pub fmtid: ComGuid,
+    pub pid: u32,
+}
+
+pub const PKEY_DEVICE_FRIENDLY_NAME: PropertyKey = PropertyKey {
+    fmtid: ComGuid {
+        data1: 0xA45C_254E,
+        data2: 0xDF1C,
+        data3: 0x4EFD,
+        data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+    },
+    pid: 14,
+};
+
+#[repr(C)]
+pub struct PropVariant {
+    pub vt: u16,
+    pub reserved1: u16,
+    pub reserved2: u16,
+    pub reserved3: u16,
+    pub ptr: *mut c_void,
+    pub extra: u64,
+}
+
+impl PropVariant {
+    pub const fn zeroed() -> Self {
+        Self {
+            vt: 0,
+            reserved1: 0,
+            reserved2: 0,
+            reserved3: 0,
+            ptr: core::ptr::null_mut(),
+            extra: 0,
+        }
+    }
+}
+
 #[link(name = "ole32")]
 unsafe extern "system" {
     fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> HResult;
@@ -93,6 +140,7 @@ unsafe extern "system" {
         ppv: *mut *mut c_void,
     ) -> HResult;
     fn CoTaskMemFree(pv: *mut c_void);
+    pub fn PropVariantClear(pvar: *mut PropVariant) -> HResult;
 }
 
 #[link(name = "kernel32")]
@@ -131,11 +179,14 @@ pub const fn hr_succeeded(hr: HResult) -> bool {
 pub const fn map_hresult_to_pal_error(hr: HResult) -> PalError {
     match hr {
         AUDCLNT_E_UNSUPPORTED_FORMAT => PalError::UnsupportedFormat,
+        AUDCLNT_E_DEVICE_IN_USE => PalError::DeviceInUse,
+        AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED | AUDCLNT_E_CPUUSAGE_EXCEEDED => {
+            PalError::ExclusiveModeUnavailable
+        }
         E_INVALIDARG => PalError::InvalidConfig,
         E_ACCESSDENIED
         | E_NOTFOUND
         | AUDCLNT_E_DEVICE_INVALIDATED
-        | AUDCLNT_E_DEVICE_IN_USE
         | AUDCLNT_E_ENDPOINT_CREATE_FAILED
         | AUDCLNT_E_SERVICE_NOT_RUNNING
         | AUDCLNT_E_RESOURCES_INVALIDATED => PalError::DeviceUnavailable,
@@ -159,16 +210,50 @@ pub struct IUnknownVtbl {
 #[repr(C)]
 pub struct IMMDeviceEnumeratorVtbl {
     pub base: IUnknownVtbl,
-    pub enum_audio_endpoints: *const c_void,
+    pub enum_audio_endpoints: unsafe extern "system" fn(
+        this: *mut c_void,
+        data_flow: u32,
+        dw_state_mask: u32,
+        pp_devices: *mut *mut c_void,
+    ) -> HResult,
     pub get_default_audio_endpoint: unsafe extern "system" fn(
         this: *mut c_void,
         data_flow: u32,
         role: u32,
         pp_endpoint: *mut *mut c_void,
     ) -> HResult,
-    pub get_device: *const c_void,
+    pub get_device: unsafe extern "system" fn(
+        this: *mut c_void,
+        pwstr_id: *const u16,
+        pp_device: *mut *mut c_void,
+    ) -> HResult,
     pub register_endpoint_notification_callback: *const c_void,
     pub unregister_endpoint_notification_callback: *const c_void,
+}
+
+/// `IMMDeviceCollection` 最小 vtable です（スロット 0..=4）。
+#[repr(C)]
+pub struct IMMDeviceCollectionVtbl {
+    pub base: IUnknownVtbl,
+    pub get_count: unsafe extern "system" fn(this: *mut c_void, pc_devices: *mut u32) -> HResult,
+    pub item: unsafe extern "system" fn(
+        this: *mut c_void,
+        n_device: u32,
+        pp_device: *mut *mut c_void,
+    ) -> HResult,
+}
+
+/// `IPropertyStore` 最小 vtable です（スロット 0..=5）。
+#[repr(C)]
+pub struct IPropertyStoreVtbl {
+    pub base: IUnknownVtbl,
+    pub get_count: unsafe extern "system" fn(this: *mut c_void, c_props: *mut u32) -> HResult,
+    pub get_at: *const c_void,
+    pub get_value: unsafe extern "system" fn(
+        this: *mut c_void,
+        key: *const PropertyKey,
+        pv: *mut PropVariant,
+    ) -> HResult,
 }
 
 /// `IMMDevice` 最小 vtable です（スロット 0..=6）。
@@ -182,9 +267,13 @@ pub struct IMMDeviceVtbl {
         p_activation_params: *mut c_void,
         pp_interface: *mut *mut c_void,
     ) -> HResult,
-    pub open_property_store: *const c_void,
-    pub get_id: *const c_void,
-    pub get_state: *const c_void,
+    pub open_property_store: unsafe extern "system" fn(
+        this: *mut c_void,
+        stgm_access: u32,
+        pp_properties: *mut *mut c_void,
+    ) -> HResult,
+    pub get_id: unsafe extern "system" fn(this: *mut c_void, ppstr_id: *mut *mut u16) -> HResult,
+    pub get_state: unsafe extern "system" fn(this: *mut c_void, pdw_state: *mut u32) -> HResult,
 }
 
 /// `IAudioClient` 最小 vtable です（スロット 0..=14）。
@@ -205,7 +294,12 @@ pub struct IAudioClientVtbl {
     pub get_stream_latency: *const c_void,
     pub get_current_padding:
         unsafe extern "system" fn(this: *mut c_void, p_num_padding_frames: *mut u32) -> HResult,
-    pub is_format_supported: *const c_void,
+    pub is_format_supported: unsafe extern "system" fn(
+        this: *mut c_void,
+        share_mode: u32,
+        p_format: *const c_void,
+        pp_closest_match: *mut *mut c_void,
+    ) -> HResult,
     pub get_mix_format:
         unsafe extern "system" fn(this: *mut c_void, pp_device_format: *mut *mut c_void) -> HResult,
     pub get_device_period: unsafe extern "system" fn(

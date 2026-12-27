@@ -2,6 +2,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::backend::{PalError, PalHardwareConfig, PalSampleFormat, PalStreamFormat};
+use crate::device::PalDeviceDirection;
+use crate::linux_pulse_devices::resolve_pulse_target_name;
 use crate::linux_sys::{
     COOKIE_LEN, EAGAIN, EINTR, EWOULDBLOCK, FdGuard, HANDSHAKE_TIMEOUT_MS, POLLIN, POLLOUT, PollFd,
     last_errno, now_monotonic_ms, poll_fds,
@@ -526,6 +528,7 @@ fn build_create_stream_packet(
     channels: u8,
     rate: u32,
     buffer_frames: usize,
+    sink_name: Option<&str>,
 ) -> Result<Vec<u8>, PalError> {
     let frame_bytes = (channels as usize)
         .checked_mul(encoding.bytes_per_sample())
@@ -545,7 +548,10 @@ fn build_create_stream_packet(
     w.put_sample_spec(encoding.wire_code(), channels, rate);
     w.put_channel_map(channels);
     w.put_u32(PA_INVALID_INDEX);
-    w.put_string_null();
+    match sink_name {
+        Some(name) => w.put_string(name),
+        None => w.put_string_null(),
+    }
     w.put_u32(maxlength);
     w.put_bool(false);
     w.put_u32(tlength);
@@ -636,6 +642,14 @@ pub fn negotiate_playback_stream(
     }
     tag_id = tag_id.saturating_add(1);
 
+    let resolved_sink = resolve_pulse_target_name(
+        sock,
+        cookie,
+        config.device_selector(),
+        PalDeviceDirection::Output,
+    )?;
+    let sink_name_ref = resolved_sink.as_ref().map(|(raw, _)| raw.as_str());
+
     let candidates = [PulseSampleEncoding::Float32Le, PulseSampleEncoding::S16Le];
     let mut reply_opt: Option<Vec<u8>> = None;
     for &enc in &candidates {
@@ -646,6 +660,7 @@ pub fn negotiate_playback_stream(
             req_channels,
             req_rate,
             config.buffer_frames(),
+            sink_name_ref,
         )?;
         send_all_deadline(sock, &pkt, deadline_ms, false)?;
         let resp = recv_reply_for_tag(sock, tag_id, deadline_ms)?;

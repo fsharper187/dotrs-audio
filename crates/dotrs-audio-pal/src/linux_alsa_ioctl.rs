@@ -2,6 +2,8 @@ use core::ffi::{c_int, c_long, c_ulong, c_void};
 use core::mem::size_of;
 
 use crate::backend::{PalError, PalHardwareConfig, PalSampleFormat, PalStreamFormat};
+use crate::device::PalDeviceSelector;
+use crate::linux_alsa_devices::parse_alsa_hw_card_dev;
 use crate::linux_sys::{
     EACCES, FdGuard, O_CLOEXEC, O_NONBLOCK, O_RDWR, O_WRONLY, last_errno, open_path_raw,
     sys_ioctl_none, sys_ioctl_ptr,
@@ -526,6 +528,21 @@ fn open_pcm_char_device(path_with_nul: &[u8]) -> Option<FdGuard> {
 /// Tier 2：`/dev/snd/pcmC*D*p` を直接探索・`ioctl` 初期化して ALSA デバイスを開きます。
 pub fn open_alsa_ioctl_device(config: &PalHardwareConfig) -> Result<AlsaIoctlDevice, PalError> {
     let mut path_buf = [0u8; 32];
+    if let PalDeviceSelector::ById(target) = config.device_selector() {
+        let Some((card, dev)) = parse_alsa_hw_card_dev(target.as_str()) else {
+            return Err(PalError::DeviceNotFound);
+        };
+        let path_len = format_pcm_node_path(card, dev, &mut path_buf);
+        let c_path = path_buf.get(..path_len).ok_or(PalError::InvalidConfig)?;
+        let fd = open_pcm_char_device(c_path).ok_or(PalError::DeviceNotFound)?;
+        let (stream_format, frame_bytes, period_frames) = negotiate_ioctl_params(fd.raw(), config)?;
+        return Ok(AlsaIoctlDevice {
+            fd,
+            stream_format,
+            frame_bytes,
+            period_frames,
+        });
+    }
     let mut last_err = PalError::DeviceUnavailable;
 
     let mut card = 0u8;

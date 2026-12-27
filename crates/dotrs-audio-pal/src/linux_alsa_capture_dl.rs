@@ -1,8 +1,11 @@
+use alloc::vec::Vec;
 use core::ffi::{c_int, c_long, c_uint, c_ulong, c_void};
 
 use crate::backend::{PalError, PalStreamFormat};
 use crate::capture::{PalCaptureConfig, PalCaptureMode};
 use crate::capture_codec::PcmCaptureEncoding;
+use crate::device::{PalDeviceDirection, PalDeviceSelector};
+use crate::linux_alsa_devices::enumerate_alsa_devices;
 use crate::linux_sys::{DlLibraryGuard, FdGuard, O_CLOEXEC, O_RDONLY, open_path_raw};
 
 const SND_PCM_STREAM_CAPTURE: c_int = 1;
@@ -410,25 +413,71 @@ fn configure_capture_hw_params(
     Ok((actual_fmt, encoding, frame_bytes, actual_period))
 }
 
+fn resolve_capture_dl_candidates(config: &PalCaptureConfig) -> Result<Vec<Vec<u8>>, PalError> {
+    match config.device_selector() {
+        PalDeviceSelector::SystemDefault => {
+            let defaults: &[&[u8]] = match config.linux_capture_mode() {
+                PalCaptureMode::Loopback => {
+                    if find_aloop_card_index().is_none() {
+                        return Err(PalError::DeviceUnavailable);
+                    }
+                    &LOOPBACK_CANDIDATES
+                }
+                PalCaptureMode::Microphone => &MIC_CANDIDATES,
+            };
+            Ok(defaults.iter().map(|s| s.to_vec()).collect())
+        }
+        PalDeviceSelector::ById(id) => {
+            if id.starts_with("pulse:") {
+                return Err(PalError::DeviceNotFound);
+            }
+            let raw = id.strip_prefix("alsa:").unwrap_or(id.as_str());
+            if raw.is_empty() || raw.contains('\0') {
+                return Err(PalError::DeviceNotFound);
+            }
+            let mut c = Vec::with_capacity(raw.len().saturating_add(1));
+            c.extend_from_slice(raw.as_bytes());
+            c.push(0);
+            let mut out = Vec::with_capacity(1);
+            out.push(c);
+            Ok(out)
+        }
+        PalDeviceSelector::ByNameSubstring(_) => {
+            let list = enumerate_alsa_devices(PalDeviceDirection::Capture);
+            for dev in list {
+                if config.device_selector().matches_info(&dev) {
+                    let raw = dev.id.strip_prefix("alsa:").unwrap_or(dev.id.as_str());
+                    if raw.is_empty() || raw.contains('\0') {
+                        continue;
+                    }
+                    let mut c = Vec::with_capacity(raw.len().saturating_add(1));
+                    c.extend_from_slice(raw.as_bytes());
+                    c.push(0);
+                    let mut out = Vec::with_capacity(1);
+                    out.push(c);
+                    return Ok(out);
+                }
+            }
+            Err(PalError::DeviceNotFound)
+        }
+    }
+}
+
 /// Tier 1：`libasound.so.2` を実行時 `dlopen`（`RTLD_LAZY | RTLD_LOCAL`）して ALSA 録音を開きます。
 pub fn open_alsa_capture_dl_device(
     config: &PalCaptureConfig,
 ) -> Result<AlsaCaptureDlDevice, PalError> {
-    let candidates: &[&[u8]] = match config.linux_capture_mode() {
-        PalCaptureMode::Loopback => {
-            if find_aloop_card_index().is_none() {
-                return Err(PalError::DeviceUnavailable);
-            }
-            &LOOPBACK_CANDIDATES
-        }
-        PalCaptureMode::Microphone => &MIC_CANDIDATES,
-    };
+    let candidates = resolve_capture_dl_candidates(config)?;
 
     let lib = DlLibraryGuard::open_lazy(b"libasound.so.2\0").ok_or(PalError::DeviceUnavailable)?;
     let api = AlsaCaptureApi::load(&lib).ok_or(PalError::DeviceUnavailable)?;
-    let mut last_err = PalError::DeviceUnavailable;
+    let mut last_err = if config.device_selector().is_explicit() {
+        PalError::DeviceNotFound
+    } else {
+        PalError::DeviceUnavailable
+    };
 
-    for &name in candidates {
+    for name in &candidates {
         let mut pcm: *mut SndPcm = core::ptr::null_mut();
         let rc = unsafe {
             (api.pcm_open)(

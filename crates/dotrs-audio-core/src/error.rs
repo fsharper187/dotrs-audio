@@ -6,7 +6,10 @@ pub enum AudioErrorKind {
     ArithmeticOverflow,
     BackendUnavailable,
     BufferFull,
+    DeviceInUse,
+    DeviceNotFound,
     DeviceUnavailable,
+    ExclusiveModeUnavailable,
     InvalidBufferFrames,
     InvalidChannelCount,
     InvalidDataLength,
@@ -30,7 +33,12 @@ impl AudioErrorKind {
             Self::ArithmeticOverflow => "オーディオサイズ計算で桁あふれが発生しました",
             Self::BackendUnavailable => "要求されたオーディオバックエンドは利用できません",
             Self::BufferFull => "リングバッファが満杯です",
+            Self::DeviceInUse => "オーディオデバイスが他のプロセスまたは排他セッションで使用中です",
+            Self::DeviceNotFound => "指定されたオーディオデバイスが見つかりません",
             Self::DeviceUnavailable => "オーディオ出力デバイスが利用できません",
+            Self::ExclusiveModeUnavailable => {
+                "排他モードでのオーディオデバイス利用が許可されていません"
+            }
             Self::InvalidBufferFrames => "バッファフレーム数が不正です",
             Self::InvalidChannelCount => "チャンネル数が不正です",
             Self::InvalidDataLength => "サンプルデータ長がチャンネル数の倍数ではありません",

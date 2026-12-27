@@ -135,6 +135,18 @@ impl DeclickAttenuator {
         self.decay_step = 0;
         self.decaying = false;
     }
+
+    /// 累計アンダーラン数を維持したまま、新しいチャンネル数・減衰長で再構成します。
+    pub fn reconfigure(&mut self, channels: usize, decay_frames: usize) {
+        self.channels = channels;
+        self.decay_frames = decay_frames;
+        self.last_frame.clear();
+        self.last_frame.resize(channels, f32::from_bits(0));
+        self.decay_start_frame.clear();
+        self.decay_start_frame.resize(channels, f32::from_bits(0));
+        self.decay_step = 0;
+        self.decaying = false;
+    }
 }
 
 /// 録音安全弁 2：オーバーラン破棄後の復帰境界へ脱クリック補間を適用します。

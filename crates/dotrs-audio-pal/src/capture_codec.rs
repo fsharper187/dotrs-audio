@@ -629,3 +629,15 @@ pub fn verify_linux_pulse_capture_mock_session() -> Result<(), &'static str> {
         Ok(())
     }
 }
+
+/// Linux 環境で模擬 PulseAudio サーバーのデバイス列挙・明示選択・切断後再接続を自己検証します。
+pub fn verify_linux_pulse_device_enum_and_reconnect() -> Result<(), &'static str> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux_pulse_reconnect_mock::run_pulse_device_enum_and_reconnect_self_test()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(())
+    }
+}

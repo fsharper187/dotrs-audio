@@ -59,29 +59,69 @@ pub fn test_native_flag_and_exclusive_rejection() -> Result<(), String> {
     let exclusive_err = AudioOutputOptions::new()
         .with_target(OutputTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError)
-        .with_windows(WindowsOutputOptions::new().with_share_mode(ShareMode::Exclusive));
-    if AudioOutputStream::create(&exclusive_err)
-        .err()
-        .map(|e| e.kind())
-        != Some(AudioErrorKind::UnsupportedFormat)
-    {
-        return Err(String::from(
-            "排他モード（ReturnError）が UnsupportedFormat になりません",
-        ));
+        .with_windows(
+            WindowsOutputOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_fallback_to_shared(false),
+        );
+    match AudioOutputStream::create(&exclusive_err) {
+        Ok(mut st) => {
+            if st.effective_share_mode() != ShareMode::Exclusive {
+                st.close();
+                return Err(String::from(
+                    "排他モード（ReturnError）成功時に effective_share_mode が Exclusive ではありません",
+                ));
+            }
+            st.close();
+        }
+        Err(err) => {
+            if !matches!(
+                err.kind(),
+                AudioErrorKind::DeviceInUse
+                    | AudioErrorKind::ExclusiveModeUnavailable
+                    | AudioErrorKind::UnsupportedFormat
+                    | AudioErrorKind::DeviceUnavailable
+            ) {
+                return Err(format!(
+                    "排他モード（ReturnError）のエラー種別が想定外です: {:?}",
+                    err.kind()
+                ));
+            }
+        }
     }
 
     let exclusive_fb = AudioOutputOptions::new()
         .with_target(OutputTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull)
-        .with_windows(WindowsOutputOptions::new().with_share_mode(ShareMode::Exclusive));
-    if AudioOutputStream::create(&exclusive_fb)
-        .err()
-        .map(|e| e.kind())
-        != Some(AudioErrorKind::UnsupportedFormat)
-    {
-        return Err(String::from(
-            "排他モード（FallbackToNull）が設定エラーを返しません",
-        ));
+        .with_windows(
+            WindowsOutputOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_fallback_to_shared(false),
+        );
+    match AudioOutputStream::create(&exclusive_fb) {
+        Ok(mut st) => {
+            let valid = st.effective_share_mode() == ShareMode::Exclusive
+                || (st.active_target() == OutputTarget::Null && st.is_fallback_active());
+            st.close();
+            if !valid {
+                return Err(String::from(
+                    "排他モード（FallbackToNull）成功時の状態が不正です",
+                ));
+            }
+        }
+        Err(err) => {
+            if !matches!(
+                err.kind(),
+                AudioErrorKind::DeviceInUse
+                    | AudioErrorKind::ExclusiveModeUnavailable
+                    | AudioErrorKind::UnsupportedFormat
+            ) {
+                return Err(format!(
+                    "排他モード（FallbackToNull）が想定外のエラーを返しました: {:?}",
+                    err.kind()
+                ));
+            }
+        }
     }
     Ok(())
 }

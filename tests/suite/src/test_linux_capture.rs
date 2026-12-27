@@ -58,7 +58,9 @@ fn verify_samples_sanitized(samples: &[f32]) -> Result<(), String> {
 }
 
 fn verify_fallback_to_null(opts: &AudioCaptureOptions, label: &str) -> Result<(), String> {
-    let fb_opts = opts.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+    let fb_opts = opts
+        .clone()
+        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
     let mut fb = AudioCaptureStream::create(&fb_opts)
         .map_err(|_| format!("{label}: FallbackToNull 退避生成に失敗しました"))?;
     if fb.active_target() != CaptureTarget::Null
@@ -352,7 +354,9 @@ fn run_linux_resample_and_lifecycle(app_rate: u32, app_ch: u16) -> Result<(), St
     let backend = cap.active_backend();
     cap.close();
 
-    let fb_opts = opts.with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+    let fb_opts = opts
+        .clone()
+        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
     let mut fb_cap = AudioCaptureStream::create(&fb_opts)
         .map_err(|_| format!("{label}: FallbackToNull 起動失敗"))?;
     fb_cap.simulate_disconnect();

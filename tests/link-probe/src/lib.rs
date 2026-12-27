@@ -6,18 +6,21 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    ActiveBackend, AudioCaptureOptions, AudioCaptureStream, AudioMixer, AudioMixerOptions,
-    AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig, BiquadFilter, CaptureMode,
-    CaptureTarget, ChiptuneChannelMask, ChiptuneSequencer, ChiptuneSynth, DeviceFallbackPolicy,
-    DriveMode, GateLength, GeneralSynth, LinuxBackendPolicy, LinuxCaptureOptions,
-    LinuxOutputOptions, MixerBus, Note, OutputTarget, PcmClip, Pitch, SequencerLoopMode,
+    ActiveBackend, AudioCaptureOptions, AudioCaptureStream, AudioDeviceId, AudioMixer,
+    AudioMixerOptions, AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig,
+    BiquadFilter, CaptureMode, CaptureTarget, ChiptuneChannelMask, ChiptuneSequencer,
+    ChiptuneSynth, DeviceDirection, DeviceFallbackPolicy, DeviceSelector, DriveMode, GateLength,
+    GeneralSynth, LinuxBackendPolicy, LinuxCaptureOptions, LinuxOutputOptions, MixerBus, Note,
+    OutputTarget, PcmClip, Pitch, ReconnectMode, ReconnectPolicy, SequencerLoopMode,
     SequencerQuota, SfxArchetype, SfxGenerator, ShareMode, SoftClipMode, SynthSequencer,
-    VoicePlayParams, WindowsCaptureOptions, encode_mixer_wav_pcm16, encode_mml_wav_pcm16,
-    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16,
-    fill_stream_from_chiptune_sequencer, is_alsa_output_implemented, is_native_output_implemented,
-    is_pulse_output_implemented, is_wasapi_output_implemented, parse_mml_song_with_quota,
-    write_mixer_wav_f32_file, write_mml_wav_f32_file, write_sfx_wav_f32_file,
-    write_synth_wav_f32_file, write_wav_f32_file,
+    VirtualDeviceBus, VoicePlayParams, WindowsCaptureOptions, WindowsOutputOptions,
+    default_capture_device, default_output_device, encode_mixer_wav_pcm16, encode_mml_wav_pcm16,
+    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16, enumerate_capture_devices,
+    enumerate_capture_devices_with_options, enumerate_output_devices,
+    enumerate_output_devices_with_options, fill_stream_from_chiptune_sequencer,
+    is_alsa_output_implemented, is_native_output_implemented, is_pulse_output_implemented,
+    is_wasapi_output_implemented, parse_mml_song_with_quota, write_mixer_wav_f32_file,
+    write_mml_wav_f32_file, write_sfx_wav_f32_file, write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -260,6 +263,59 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             let _ = black_box(lp_cap.active_backend());
             lp_cap.close();
         }
+    }
+    let _ = black_box(DeviceDirection::Output);
+    let _ = black_box(enumerate_output_devices());
+    let _ = black_box(enumerate_capture_devices());
+    let _ = black_box(default_output_device());
+    let _ = black_box(default_capture_device());
+    let vbus = VirtualDeviceBus::new();
+    let _ = black_box(vbus.register_output_device("probe:out", "Probe Out", 48_000, 2, true));
+    let _ = black_box(vbus.register_capture_device("probe:in", "Probe In", 48_000, 1, true));
+    let rec_pol = ReconnectPolicy::same_or_default()
+        .with_max_attempts(2)
+        .with_retry_interval_ms(10);
+    let _ = black_box(rec_pol.mode() == ReconnectMode::SameDeviceThenDefault);
+    let dev_id = AudioDeviceId::create("probe:out");
+    let dev_sel = match dev_id {
+        Ok(id) => DeviceSelector::from_id(id),
+        Err(_) => DeviceSelector::SystemDefault,
+    };
+    let ex_out_opts = AudioOutputOptions::new()
+        .with_target(OutputTarget::Hardware)
+        .with_device(dev_sel)
+        .with_reconnect_policy(rec_pol)
+        .with_virtual_bus(vbus.clone())
+        .with_windows(
+            WindowsOutputOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_period_micros(10_000)
+                .with_exclusive_fallback_to_shared(true),
+        );
+    let _ = black_box(enumerate_output_devices_with_options(&ex_out_opts));
+    if let Ok(mut ex_stream) = AudioOutputStream::create(&ex_out_opts) {
+        let _ = black_box(ex_stream.active_device_id());
+        let _ = black_box(ex_stream.effective_share_mode());
+        let _ = black_box(ex_stream.hardware_buffer_frames());
+        let _ = black_box(ex_stream.try_reconnect_now());
+        ex_stream.close();
+    }
+    let ex_cap_opts = AudioCaptureOptions::new()
+        .with_target(CaptureTarget::Hardware)
+        .with_capture_mode(CaptureMode::Microphone)
+        .with_reconnect_policy(rec_pol)
+        .with_virtual_bus(vbus)
+        .with_windows(
+            WindowsCaptureOptions::new()
+                .with_share_mode(ShareMode::Exclusive)
+                .with_exclusive_period_micros(10_000)
+                .with_exclusive_fallback_to_shared(true),
+        );
+    let _ = black_box(enumerate_capture_devices_with_options(&ex_cap_opts));
+    if let Ok(mut mx) = AudioMixer::create_with_output(&mix_opts, &ex_out_opts) {
+        let _ = black_box(mx.active_device_id());
+        let _ = black_box(mx.effective_share_mode());
+        mx.close_output();
     }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)

@@ -2,12 +2,13 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use dotrs_audio_core::{
-    ActiveBackend, AudioError, AudioErrorKind, AudioQuota, CaptureMode, CaptureOverflowPolicy,
-    CaptureOverrunDeclicker, CaptureResampler, CaptureRingBuffer, DriveMode, LinuxBackendPolicy,
-    PcmFormat, SampleFormat, ShareMode, map_frame_channels, sanitize_sample_f32,
+    ActiveBackend, AudioDeviceId, AudioError, AudioErrorKind, AudioQuota, CaptureMode,
+    CaptureOverflowPolicy, CaptureOverrunDeclicker, CaptureResampler, CaptureRingBuffer,
+    DeviceSelector, DriveMode, LinuxBackendPolicy, PcmFormat, SampleFormat, ShareMode,
+    map_frame_channels, sanitize_sample_f32,
 };
 use dotrs_audio_pal::{
-    PalActiveBackend, PalCaptureMode, PalCaptureSink, PalDriveMode, PalError,
+    PalActiveBackend, PalCaptureMode, PalCaptureSink, PalDeviceSelector, PalDriveMode, PalError,
     PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalStreamFormat,
 };
 
@@ -23,6 +24,28 @@ pub(crate) const fn to_pal_share_mode(mode: ShareMode) -> PalShareMode {
         ShareMode::Shared => PalShareMode::Shared,
         ShareMode::Exclusive => PalShareMode::Exclusive,
     }
+}
+
+pub(crate) const fn from_pal_share_mode(mode: PalShareMode) -> ShareMode {
+    match mode {
+        PalShareMode::Shared => ShareMode::Shared,
+        PalShareMode::Exclusive => ShareMode::Exclusive,
+    }
+}
+
+pub(crate) fn to_pal_device_selector(selector: &DeviceSelector) -> PalDeviceSelector {
+    match selector {
+        DeviceSelector::SystemDefault => PalDeviceSelector::SystemDefault,
+        DeviceSelector::ById(id) => {
+            PalDeviceSelector::ById(alloc::string::String::from(id.as_str()))
+        }
+        DeviceSelector::ByNameSubstring(q) => PalDeviceSelector::ByNameSubstring(q.clone()),
+    }
+}
+
+pub(crate) fn parse_device_id_opt(raw: Option<alloc::string::String>) -> Option<AudioDeviceId> {
+    let s = raw?;
+    AudioDeviceId::create(s.as_str()).ok()
 }
 
 pub(crate) const fn to_pal_linux_policy(policy: LinuxBackendPolicy) -> PalLinuxBackendPolicy {
@@ -63,7 +86,12 @@ pub(crate) const fn from_pal_active_backend(backend: PalActiveBackend) -> Active
 pub(crate) const fn map_pal_error(err: PalError) -> AudioError {
     match err {
         PalError::BackendUnavailable => AudioError::from_kind(AudioErrorKind::BackendUnavailable),
+        PalError::DeviceInUse => AudioError::from_kind(AudioErrorKind::DeviceInUse),
+        PalError::DeviceNotFound => AudioError::from_kind(AudioErrorKind::DeviceNotFound),
         PalError::DeviceUnavailable => AudioError::from_kind(AudioErrorKind::DeviceUnavailable),
+        PalError::ExclusiveModeUnavailable => {
+            AudioError::from_kind(AudioErrorKind::ExclusiveModeUnavailable)
+        }
         PalError::InvalidConfig => AudioError::from_kind(AudioErrorKind::InvalidSampleRate),
         PalError::QuotaExceeded => AudioError::from_kind(AudioErrorKind::QuotaExceeded),
         PalError::StreamDisconnected => AudioError::from_kind(AudioErrorKind::StreamDisconnected),
@@ -74,7 +102,11 @@ pub(crate) const fn map_pal_error(err: PalError) -> AudioError {
 pub(crate) const fn is_non_fallback_config_error(err: PalError) -> bool {
     matches!(
         err,
-        PalError::UnsupportedFormat | PalError::InvalidConfig | PalError::QuotaExceeded
+        PalError::UnsupportedFormat
+            | PalError::InvalidConfig
+            | PalError::QuotaExceeded
+            | PalError::DeviceInUse
+            | PalError::ExclusiveModeUnavailable
     )
 }
 
@@ -116,6 +148,26 @@ impl CapturePipeline {
             declick: CaptureOverrunDeclicker::new(app_ch, declick_frames),
             mapped_frame_buf: vec![f32::from_bits(0); app_ch],
         })
+    }
+
+    /// アプリ形式とリングバッファを維持したまま、新デバイスの形式へ動的に再構成します。
+    pub(crate) fn reconfigure(
+        &mut self,
+        new_device_format: PcmFormat,
+        app_format: PcmFormat,
+        quota: &AudioQuota,
+        declick_frames: usize,
+    ) -> Result<(), AudioError> {
+        let new_resampler = CaptureResampler::create_with_quota(
+            new_device_format.sample_rate(),
+            app_format.sample_rate(),
+            app_format.channels(),
+            quota,
+        )?;
+        self.resampler = new_resampler;
+        self.device_channels = new_device_format.channels() as usize;
+        self.declick = CaptureOverrunDeclicker::new(app_format.channels() as usize, declick_frames);
+        Ok(())
     }
 
     pub(crate) fn process_device_frames(&mut self, device_interleaved: &[f32]) {

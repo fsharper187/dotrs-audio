@@ -16,6 +16,7 @@ pub mod command;
 pub mod dynamics;
 pub mod engine;
 pub mod options;
+pub mod output;
 pub mod render;
 pub mod voice_pool;
 pub mod wav_export;

@@ -7,6 +7,7 @@ use crate::backend::{
     PalActiveBackend, PalBackendStatus, PalError, PalHardwareConfig, PalLinuxBackendPolicy,
     PalSourceFactory, PalStreamFormat,
 };
+use crate::device::PalOpenedMeta;
 use crate::linux_alsa_worker::{AlsaBackend, open_alsa_backend, run_alsa_worker_session};
 use crate::linux_pulse_proto::NegotiatedPulseStream;
 use crate::linux_pulse_worker::{
@@ -21,6 +22,7 @@ const CONTROL_ACK_TIMEOUT_MS: i32 = 500;
 pub struct LinuxPalSink {
     format: PalStreamFormat,
     active_backend: PalActiveBackend,
+    opened_meta: PalOpenedMeta,
     shared: Arc<LinuxSharedState>,
     thread: Option<PthreadGuard>,
 }
@@ -34,6 +36,11 @@ impl LinuxPalSink {
     /// 実際に選択・稼働しているバックエンド種別を返します。
     pub const fn active_backend(&self) -> PalActiveBackend {
         self.active_backend
+    }
+
+    /// オープン時に確定したメタ情報を返します。
+    pub const fn opened_meta(&self) -> &PalOpenedMeta {
+        &self.opened_meta
     }
 
     /// 現在のバックエンド稼働状態を返します。
@@ -199,7 +206,7 @@ pub fn open_hardware_sink_with_source(
     let shared = Arc::new(LinuxSharedState::create()?);
     let payload = Box::new(LinuxWorkerPayload {
         shared: Arc::clone(&shared),
-        config: *config,
+        config: config.clone(),
         build_source,
     });
     let raw_payload = Box::into_raw(payload).cast::<c_void>();
@@ -215,6 +222,7 @@ pub fn open_hardware_sink_with_source(
         Ok((actual_format, active_backend)) => Ok(LinuxPalSink {
             format: actual_format,
             active_backend,
+            opened_meta: PalOpenedMeta::new(),
             shared,
             thread: Some(thread),
         }),

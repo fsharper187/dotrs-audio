@@ -17,6 +17,7 @@ use crate::mixer::voice_pool::{
     PatchId, StealCandidate, VoiceHandle, VoiceMeta, VoicePlayParams, VoiceStealPolicy,
     select_voice_slot,
 };
+use crate::stream::AudioOutputStream;
 use crate::synth_bridge::map_synth_error;
 
 pub(super) struct SynthSlot {
@@ -72,6 +73,7 @@ pub struct AudioMixer {
     pub(super) soft_clip_mode: SoftClipMode,
     pub(super) command_queue: MixerCommandQueue,
     command_sender: Option<MixerCommandSender>,
+    pub(super) output_stream: Option<AudioOutputStream>,
     next_order: u64,
     pub(super) paused: bool,
     pub(super) rendered_frames: u64,
@@ -150,6 +152,7 @@ impl AudioMixer {
             soft_clip_mode: options.soft_clip_mode(),
             command_queue,
             command_sender: Some(sender),
+            output_stream: None,
             next_order: 1,
             paused: false,
             rendered_frames: 0,

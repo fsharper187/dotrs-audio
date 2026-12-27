@@ -127,16 +127,22 @@ pub fn test_capture_options_and_validation() -> Result<(), String> {
         .with_buffer_frames(32);
 
     let bad_cases = [
-        ("sample_rate=0", base_mem.with_sample_rate(0)),
-        ("sample_rate>quota", base_mem.with_sample_rate(96_000)),
-        ("channels=0", base_mem.with_channels(0)),
-        ("channels>quota", base_mem.with_channels(4)),
-        ("buffer_frames=0", base_mem.with_buffer_frames(0)),
-        ("buffer_frames>quota", base_mem.with_buffer_frames(128)),
-        ("gain=NaN", base_mem.with_input_gain(f32::NAN)),
-        ("gain=-1.0", base_mem.with_input_gain(-1.0)),
-        ("gain=+Inf", base_mem.with_input_gain(f32::INFINITY)),
-        ("gain=32.0", base_mem.with_input_gain(32.0)),
+        ("sample_rate=0", base_mem.clone().with_sample_rate(0)),
+        (
+            "sample_rate>quota",
+            base_mem.clone().with_sample_rate(96_000),
+        ),
+        ("channels=0", base_mem.clone().with_channels(0)),
+        ("channels>quota", base_mem.clone().with_channels(4)),
+        ("buffer_frames=0", base_mem.clone().with_buffer_frames(0)),
+        (
+            "buffer_frames>quota",
+            base_mem.clone().with_buffer_frames(128),
+        ),
+        ("gain=NaN", base_mem.clone().with_input_gain(f32::NAN)),
+        ("gain=-1.0", base_mem.clone().with_input_gain(-1.0)),
+        ("gain=+Inf", base_mem.clone().with_input_gain(f32::INFINITY)),
+        ("gain=32.0", base_mem.clone().with_input_gain(32.0)),
     ];
     for (label, bad_opts) in bad_cases {
         if AudioCaptureStream::create(&bad_opts).is_ok() {

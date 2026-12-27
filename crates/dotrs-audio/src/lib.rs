@@ -4,12 +4,18 @@
 extern crate alloc;
 
 pub use capture::AudioCaptureStream;
+pub use devices::{
+    default_capture_device, default_output_device, enumerate_capture_devices,
+    enumerate_capture_devices_with_options, enumerate_devices, enumerate_output_devices,
+    enumerate_output_devices_with_options,
+};
 pub use dotrs_audio_core::{
-    ActiveBackend, AudioCaptureOptions, AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota,
-    CaptureMode, CaptureOverflowPolicy, CaptureOverrunDeclicker, CaptureResampler,
-    CaptureRingBuffer, CaptureTarget, DeclickAttenuator, DeviceFallbackPolicy, DriveMode,
-    LinuxBackendPolicy, LinuxCaptureOptions, LinuxOutputOptions, MAX_CAPTURE_INPUT_GAIN,
-    OutputTarget, PcmFormat, PcmRingBuffer, SampleFormat, ShareMode, StreamingResampler,
+    ActiveBackend, AudioCaptureOptions, AudioDeviceId, AudioDeviceInfo, AudioError, AudioErrorKind,
+    AudioOutputOptions, AudioQuota, CaptureMode, CaptureOverflowPolicy, CaptureOverrunDeclicker,
+    CaptureResampler, CaptureRingBuffer, CaptureTarget, DeclickAttenuator, DeviceDirection,
+    DeviceFallbackPolicy, DeviceSelector, DriveMode, LinuxBackendPolicy, LinuxCaptureOptions,
+    LinuxOutputOptions, MAX_CAPTURE_INPUT_GAIN, OutputTarget, PcmFormat, PcmRingBuffer,
+    ReconnectMode, ReconnectPolicy, SampleFormat, ShareMode, StreamingResampler, VirtualDeviceBus,
     WindowsBackend, WindowsCaptureOptions, WindowsOutputOptions, encode_wav_f32, encode_wav_pcm16,
     encode_wav_pcm16_from_f32, map_frame_channels, sample_f32_to_i16, sample_i16_to_f32,
     sanitize_sample_f32, sanitize_samples_f32,
@@ -66,10 +72,14 @@ pub use synth_bridge::{
 };
 
 pub mod capture;
+pub mod devices;
 pub mod mixer;
 pub mod sequencer;
 pub mod stream;
 pub mod synth;
 pub mod synth_bridge;
 
+mod capture_open;
 mod capture_pipeline;
+mod render_pipeline;
+mod stream_open;

@@ -23,41 +23,50 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
 - **IETF RFC 2361** (*WAVE and AVI Codec Registries*): Format tags
   `WAVE_FORMAT_PCM` (`0x0001`) and `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`).
 - **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
-  Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`,
-  `IMMDevice`, `IAudioClient`, `IAudioRenderClient`, and `IAudioCaptureClient`,
-  plus `AUDCLNT_STREAMFLAGS_LOOPBACK`, `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`,
+  Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`
+  (including `EnumAudioEndpoints`), `IMMDeviceCollection`, `IPropertyStore`
+  (`PKEY_Device_FriendlyName` / `PropVariantClear` via `ole32.dll`),
+  `IMMDevice`, `IAudioClient` (including `IsFormatSupported`,
+  `GetDevicePeriod`, and `AUDCLNT_SHAREMODE_EXCLUSIVE` alignment retry
+  protocol for `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` / `0x88890019`),
+  `IAudioRenderClient`, and `IAudioCaptureClient`, plus
+  `AUDCLNT_STREAMFLAGS_LOOPBACK`, `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`,
   `AUDCLNT_BUFFERFLAGS_SILENT`, and `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE`
   (18-byte base and 40-byte extensible layouts, `wValidBitsPerSample`,
   `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).
 - **PulseAudio Native Protocol (v16) Public Wire Format & Linux `AF_UNIX` ABI**:
   Clean-room implementation of the 20-byte big-endian `pstream` frame header,
   `tagstruct` field tags, inline PCM sample encodings (`U8`, `S16LE`, `S24LE`,
-  `S24_32LE`, `S32LE`, `FLOAT32LE`), playback opcodes (`OpAuth`,
-  `OpSetClientName`, `OpGetServerInfo`, `OpCreatePlaybackStream`,
-  `OpDeletePlaybackStream`, `OpCorkPlaybackStream`, `OpRequest`,
-  `OpPlaybackStreamKilled`), and capture opcodes (`OpCreateRecordStream`,
-  `OpDeleteRecordStream`, `OpCorkRecordStream`, `OpRecordStreamKilled`, and
-  `.monitor` / `@DEFAULT_MONITOR@` loopback source resolution via
-  `OpGetServerInfo`) over Linux `AF_UNIX` sockets with `MSG_NOSIGNAL` and
-  `SCM_CREDENTIALS`. No LGPL-licensed `libpulse` source code or
-  `/usr/include/pulse/*` headers were read, referenced, or linked.
+  `S24_32LE`, `S32LE`, `FLOAT32LE`), device enumeration opcodes
+  (`OpGetSinkInfoList` / opcode 22, `OpGetSourceInfoList` / opcode 24),
+  playback opcodes (`OpAuth`, `OpSetClientName`, `OpGetServerInfo`,
+  `OpCreatePlaybackStream`, `OpDeletePlaybackStream`, `OpCorkPlaybackStream`,
+  `OpRequest`, `OpPlaybackStreamKilled`), and capture opcodes
+  (`OpCreateRecordStream`, `OpDeleteRecordStream`, `OpCorkRecordStream`,
+  `OpRecordStreamKilled`, and `.monitor` / default-monitor loopback source
+  resolution via `OpGetServerInfo`) over Linux `AF_UNIX` sockets with
+  `MSG_NOSIGNAL` and `SCM_CREDENTIALS`. No LGPL-licensed `libpulse` source code
+  or `/usr/include/pulse/*` headers were read, referenced, or linked.
 - **ALSA Public C ABI (`libasound.so.2` runtime `dlopen`) & Linux Kernel
   `/dev/snd/pcmC*D*{p,c}` UAPI (`Linux-syscall-note`)**:
   - Tier 1 (`ActiveBackend::AlsaLib`) dynamically loads `libasound.so.2` at
     runtime via `dlopen` / `dlsym` using opaque handle types (`SndPcm`,
-    `SndPcmHwParams`) and publicly documented playback/capture C ABI function
-    signatures only (`SND_PCM_STREAM_PLAYBACK`, `SND_PCM_STREAM_CAPTURE`,
-    `snd_pcm_writei`, `snd_pcm_readi`, `snd_pcm_wait`). No compile-time
-    `-lasound` link, no variadic error callbacks, and no LGPL-2.1 `alsa-lib`
-    source code or internal macros were referenced or copied.
+    `SndPcmHwParams`) and publicly documented playback/capture/enumeration C ABI
+    function signatures only (`SND_PCM_STREAM_PLAYBACK`,
+    `SND_PCM_STREAM_CAPTURE`, `snd_pcm_writei`, `snd_pcm_readi`, `snd_pcm_wait`,
+    `snd_device_name_hint`, `snd_device_name_get_hint`,
+    `snd_device_name_free_hint`). No compile-time `-lasound` link, no variadic
+    error callbacks, and no LGPL-2.1 `alsa-lib` source code or internal macros
+    were referenced or copied.
   - Tier 2 (`ActiveBackend::AlsaIoctl`) communicates directly with Linux kernel
     ALSA PCM character devices (`/dev/snd/pcmC*D*p` and `/dev/snd/pcmC*D*c`)
     using standard kernel system-call boundary UAPI `ioctl` numbers and layouts
     (`Linux-syscall-note` exception: `PVERSION`, `HW_REFINE`, `HW_PARAMS`,
     `PREPARE`, `START`, `DROP`, `PAUSE`, `RESUME`, `WRITEI_FRAMES`,
-    `READI_FRAMES`). Loopback capture inspects `/sys/class/sound/card*/id` (and
-    `/proc/asound/cards`) for `snd-aloop` (`Loopback`) to avoid opening
-    physical microphones.
+    `READI_FRAMES`). Device enumeration falls back to `/proc/asound/pcm` with
+    `/dev/snd` `access(F_OK)` checks, and loopback capture inspects
+    `/sys/class/sound/card*/id` (and `/proc/asound/cards`) for `snd-aloop`
+    (`Loopback`) to avoid opening physical microphones.
 - **Public Chiptune / DSP Acoustic Specifications (`dotrs-audio-synth`)**:
   - Clean-room waveform synthesis using publicly documented acoustic formulas:
     12-TET MIDI pitch conversion (`440 * 2^((n - 69) / 12)`), NTSC 2A03 APU

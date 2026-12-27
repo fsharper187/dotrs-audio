@@ -7,7 +7,8 @@ use crate::backend::{
     PalActiveBackend, PalBackendStatus, PalError, PalLinuxBackendPolicy, PalStreamFormat,
 };
 use crate::capture::{PalCaptureConfig, PalCaptureSinkFactory};
-use crate::linux_alsa_capture_ioctl::{
+use crate::device::PalOpenedMeta;
+use crate::linux_alsa_capture_worker::{
     AlsaCaptureBackend, open_alsa_capture_backend, run_alsa_capture_worker_session,
 };
 use crate::linux_pulse_capture::{
@@ -25,6 +26,7 @@ const CONTROL_ACK_TIMEOUT_MS: i32 = 500;
 pub struct LinuxCaptureBackend {
     format: PalStreamFormat,
     active_backend: PalActiveBackend,
+    opened_meta: PalOpenedMeta,
     shared: Arc<LinuxSharedState>,
     thread: Option<PthreadGuard>,
 }
@@ -38,6 +40,11 @@ impl LinuxCaptureBackend {
     /// 実際に選択・稼働しているバックエンド種別を返します。
     pub const fn active_backend(&self) -> PalActiveBackend {
         self.active_backend
+    }
+
+    /// オープン時に確定したメタ情報を返します。
+    pub const fn opened_meta(&self) -> &PalOpenedMeta {
+        &self.opened_meta
     }
 
     /// 現在のバックエンド稼働状態を返します。
@@ -218,7 +225,7 @@ pub fn open_hardware_capture_with_sink(
     let shared = Arc::new(LinuxSharedState::create()?);
     let payload = Box::new(LinuxCaptureWorkerPayload {
         shared: Arc::clone(&shared),
-        config: *config,
+        config: config.clone(),
         build_sink,
     });
     let raw_payload = Box::into_raw(payload).cast::<c_void>();
@@ -236,6 +243,7 @@ pub fn open_hardware_capture_with_sink(
         Ok((actual_format, active_backend)) => Ok(LinuxCaptureBackend {
             format: actual_format,
             active_backend,
+            opened_meta: PalOpenedMeta::new(),
             shared,
             thread: Some(thread),
         }),
