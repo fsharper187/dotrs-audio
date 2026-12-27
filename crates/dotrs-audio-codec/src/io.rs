@@ -184,6 +184,14 @@ pub fn read_i16_be(reader: &mut dyn CodecRead) -> CodecResult<i16> {
     Ok(i16::from_be_bytes(b))
 }
 
+/// リーダーから 24-bit 符号なし BE 整数を読み取ります。
+pub fn read_u24_be(reader: &mut dyn CodecRead) -> CodecResult<u32> {
+    let mut b = [0u8; 3];
+    reader.read_exact_bytes(&mut b)?;
+    let [b0, b1, b2] = b;
+    Ok(u32::from_be_bytes([0, b0, b1, b2]))
+}
+
 /// リーダーから 32-bit BE 整数を読み取ります。
 pub fn read_u32_be(reader: &mut dyn CodecRead) -> CodecResult<u32> {
     let mut b = [0u8; 4];
@@ -203,6 +211,38 @@ pub fn read_u64_be(reader: &mut dyn CodecRead) -> CodecResult<u64> {
     let mut b = [0u8; 8];
     reader.read_exact_bytes(&mut b)?;
     Ok(u64::from_be_bytes(b))
+}
+
+/// ライターへ 16-bit BE 整数を書き込みます。
+pub fn write_u16_be(writer: &mut dyn CodecWrite, val: u16) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
+/// ライターへ 16-bit 符号付き BE 整数を書き込みます。
+pub fn write_i16_be(writer: &mut dyn CodecWrite, val: i16) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
+/// ライターへ 24-bit 符号なし BE 整数を書き込みます（`0x00FF_FFFF` 超過時は `InvalidParameter`）。
+pub fn write_u24_be(writer: &mut dyn CodecWrite, val: u32) -> CodecResult<()> {
+    if val > 0x00FF_FFFF {
+        return Err(CodecError::new(
+            CodecErrorKind::InvalidParameter,
+            "24-bit 符号なし整数の上限を超過しました",
+        ));
+    }
+    let [_, b1, b2, b3] = val.to_be_bytes();
+    writer.write_all_bytes(&[b1, b2, b3])
+}
+
+/// ライターへ 32-bit BE 整数を書き込みます。
+pub fn write_u32_be(writer: &mut dyn CodecWrite, val: u32) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
+/// ライターへ 64-bit BE 整数を書き込みます。
+pub fn write_u64_be(writer: &mut dyn CodecWrite, val: u64) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
 }
 
 /// リーダーから固定長 4 バイトを読み取ります。

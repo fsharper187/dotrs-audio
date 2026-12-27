@@ -4,12 +4,16 @@ pub use crate::codec_bridge::decode_audio_file_to_f32;
 pub use crate::codec_bridge::encode_aiff_bytes_with_options;
 #[cfg(feature = "codec-au")]
 pub use crate::codec_bridge::encode_au_bytes_with_options;
+#[cfg(feature = "codec-qoa")]
+pub use crate::codec_bridge::encode_qoa_bytes_with_options;
 #[cfg(feature = "codec-wav")]
 pub use crate::codec_bridge::encode_wav_bytes_with_options;
 #[cfg(all(feature = "codec-aiff", feature = "fs"))]
 pub use crate::codec_bridge::write_aiff_file_with_options;
 #[cfg(all(feature = "codec-au", feature = "fs"))]
 pub use crate::codec_bridge::write_au_file_with_options;
+#[cfg(all(feature = "codec-qoa", feature = "fs"))]
+pub use crate::codec_bridge::write_qoa_file_with_options;
 #[cfg(all(feature = "codec-wav", feature = "fs"))]
 pub use crate::codec_bridge::write_wav_file_with_options;
 pub use crate::codec_bridge::{
@@ -47,6 +51,17 @@ pub use dotrs_audio_codec::{
 pub use dotrs_audio_codec::{
     FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
 };
+#[cfg(feature = "codec-qoa")]
+pub use dotrs_audio_codec::{
+    QOA_DEQUANT_TAB, QOA_FILE_HEADER_BYTES, QOA_FRAME_HEADER_BYTES, QOA_FRAME_LEN,
+    QOA_INITIAL_WEIGHTS, QOA_LMS_BYTES_PER_CHANNEL, QOA_LMS_LEN, QOA_MAGIC, QOA_MAX_CHANNELS,
+    QOA_MAX_SAMPLE_RATE, QOA_RECIPROCAL_TAB, QOA_SCALEFACTOR_TAB, QOA_SLICE_BYTES, QOA_SLICE_LEN,
+    QOA_SLICES_PER_FRAME, QoaDecoder, QoaEncodeOptions, QoaEncoder, QoaFrameHeader, QoaLms,
+    decode_qoa_bytes_f32, decode_qoa_bytes_f64, decode_qoa_bytes_i16, decode_qoa_bytes_i32,
+    encode_qoa_bytes_f32, encode_qoa_bytes_f64, encode_qoa_bytes_i16, encode_qoa_bytes_i32,
+    expected_qoa_frame_bytes, pack_qoa_slice, qoa_dequant, qoa_div, qoa_quant, qoa_scalefactor,
+    unpack_qoa_slice,
+};
 #[cfg(any(feature = "codec-aiff", feature = "codec-au", feature = "codec-wav"))]
 pub use dotrs_audio_codec::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
 #[cfg(all(feature = "codec-aiff", feature = "fs"))]
@@ -56,6 +71,10 @@ pub use dotrs_audio_codec::{
 #[cfg(all(feature = "codec-au", feature = "fs"))]
 pub use dotrs_audio_codec::{
     write_au_file_f32, write_au_file_f64, write_au_file_i16, write_au_file_i32,
+};
+#[cfg(all(feature = "codec-qoa", feature = "fs"))]
+pub use dotrs_audio_codec::{
+    write_qoa_file_f32, write_qoa_file_f64, write_qoa_file_i16, write_qoa_file_i32,
 };
 #[cfg(all(feature = "codec-wav", feature = "fs"))]
 pub use dotrs_audio_codec::{

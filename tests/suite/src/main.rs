@@ -11,6 +11,7 @@ mod test_capture_safety;
 mod test_codec_aiff;
 mod test_codec_au;
 mod test_codec_foundation;
+mod test_codec_qoa;
 mod test_codec_rf64_w64;
 mod test_codec_wav_comp;
 mod test_codec_wav_pcm;
@@ -606,6 +607,42 @@ fn suite_main() -> i32 {
     run_case(
         "AU / SND 3 環境完全一致ダイジェスト検証",
         test_codec_au::test_au_three_env_deterministic_digests,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA テーブル・qoa_div 非オーバーフロー・LMS・スライスビットパック検証",
+        test_codec_qoa::test_qoa_tables_div_lms_and_slice_bitpack,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA マルチch・境界フレーム数・SNR品質・サニタイズ検証",
+        test_codec_qoa::test_qoa_multichannel_boundary_frames_and_snr,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA サンプルフレーム精度シーク（0 差完全一致）検証",
+        test_codec_qoa::test_qoa_sample_accurate_seek,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA ストリーミングモード・自動判別・ファイル往復・ストリーム供給検証",
+        test_codec_qoa::test_qoa_streaming_mode_probe_and_file_bridge,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA 破損データ・異常ヘッダ・CodecQuota 防御検証",
+        test_codec_qoa::test_qoa_corrupt_data_and_quota_defense,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "QOA 3 環境完全一致ダイジェスト検証",
+        test_codec_qoa::test_qoa_three_env_deterministic_digests,
         &mut passed,
         &mut failed,
     );

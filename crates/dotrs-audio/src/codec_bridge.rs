@@ -7,6 +7,8 @@ use dotrs_audio_codec::decode_file_to_f32;
 use dotrs_audio_codec::write_aiff_file_f32;
 #[cfg(all(feature = "codec-au", feature = "fs"))]
 use dotrs_audio_codec::write_au_file_f32;
+#[cfg(all(feature = "codec-qoa", feature = "fs"))]
+use dotrs_audio_codec::write_qoa_file_f32;
 #[cfg(all(feature = "codec-wav", feature = "fs"))]
 use dotrs_audio_codec::write_wav_file_f32;
 #[cfg(feature = "codec-aiff")]
@@ -16,6 +18,8 @@ use dotrs_audio_codec::{AuEncodeOptions, encode_au_bytes_f32};
 use dotrs_audio_codec::{
     AudioDecoder, AudioStreamInfo, CodecError, CodecErrorKind, CodecQuota, decode_bytes_to_f32,
 };
+#[cfg(feature = "codec-qoa")]
+use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-wav")]
 use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
 use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
@@ -148,6 +152,34 @@ pub fn write_au_file_with_options(
     options: &AuEncodeOptions,
 ) -> Result<(), AudioError> {
     write_au_file_with_options_path(path.as_path(), interleaved, options)
+}
+
+/// 指定オプションで `f32` サンプル列を QOA バイト列へ符号化します。
+#[cfg(feature = "codec-qoa")]
+pub fn encode_qoa_bytes_with_options(
+    interleaved: &[f32],
+    options: &QoaEncodeOptions,
+) -> Result<Vec<u8>, AudioError> {
+    encode_qoa_bytes_f32(interleaved, options).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-qoa", feature = "fs"))]
+fn write_qoa_file_with_options_path(
+    path: Path<'_>,
+    interleaved: &[f32],
+    options: &QoaEncodeOptions,
+) -> Result<(), AudioError> {
+    write_qoa_file_f32(path, interleaved, options).map_err(map_codec_error)
+}
+
+/// 指定オプションで `f32` サンプル列を QOA ファイルへ書き出します。
+#[cfg(all(feature = "codec-qoa", feature = "fs"))]
+pub fn write_qoa_file_with_options(
+    path: impl AsPath,
+    interleaved: &[f32],
+    options: &QoaEncodeOptions,
+) -> Result<(), AudioError> {
+    write_qoa_file_with_options_path(path.as_path(), interleaved, options)
 }
 
 /// 指定オプションで `f32` サンプル列を WAV / RF64 / Wave64 バイト列へ符号化します。

@@ -386,6 +386,23 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             cstream.close();
         }
     }
+    let qoa_probe_opts = dotrs_audio::codec::QoaEncodeOptions::new(44_100, 1);
+    if let Ok(qoa_encoded) =
+        dotrs_audio::codec::encode_qoa_bytes_with_options(&codec_wave, &qoa_probe_opts)
+    {
+        let cq = dotrs_audio::codec::CodecQuota::new();
+        let _ = black_box(dotrs_audio::codec::probe_bytes(&qoa_encoded, &cq));
+        if let Ok(mut dec) = dotrs_audio::codec::open_decoder_from_bytes(&qoa_encoded, &cq)
+            && let Ok(mut cstream) = AudioOutputStream::create(&opts)
+        {
+            let _ = black_box(dotrs_audio::codec::pump_decoder_to_stream(
+                dec.as_mut(),
+                &mut cstream,
+                4,
+            ));
+            cstream.close();
+        }
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

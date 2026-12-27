@@ -73,6 +73,7 @@ pub enum WaveSampleEncoding {
     LpcmI32Le,
     LpcmU8,
     MsAdpcm,
+    Qoa,
 }
 
 impl WaveSampleEncoding {
@@ -108,7 +109,8 @@ impl WaveSampleEncoding {
             | Self::LpcmI32Be
             | Self::IeeeFloat32Be
             | Self::IeeeFloat64Be
-            | Self::Ima4Adpcm => 0,
+            | Self::Ima4Adpcm
+            | Self::Qoa => 0,
         }
     }
 
@@ -116,7 +118,7 @@ impl WaveSampleEncoding {
     pub const fn bits_per_sample(self) -> u16 {
         match self {
             Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => 8,
-            Self::LpcmI16Le | Self::LpcmI16Be => 16,
+            Self::LpcmI16Le | Self::LpcmI16Be | Self::Qoa => 16,
             Self::LpcmI24Le | Self::LpcmI24Be => 24,
             Self::LpcmI32Le | Self::LpcmI32Be | Self::IeeeFloat32Le | Self::IeeeFloat32Be => 32,
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
@@ -159,7 +161,7 @@ impl WaveSampleEncoding {
                 Some(4)
             }
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => Some(8),
-            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => None,
+            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm | Self::Qoa => None,
         }
     }
 }
@@ -232,7 +234,8 @@ impl AiffSampleEncoding {
             WaveSampleEncoding::IeeeFloat32Le
             | WaveSampleEncoding::IeeeFloat64Le
             | WaveSampleEncoding::ImaAdpcm
-            | WaveSampleEncoding::MsAdpcm => None,
+            | WaveSampleEncoding::MsAdpcm
+            | WaveSampleEncoding::Qoa => None,
         }
     }
 

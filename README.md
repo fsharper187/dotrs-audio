@@ -1,8 +1,16 @@
-# dotrs-audio (v0.1.1)
+# dotrs-audio (v0.1.2)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.1：Phase C 第 2 弾）
+## 主な特徴（v0.1.2：Phase C 第 3 弾）
+
+- **QOA（Quite OK Audio Specification v1.1）双方向ストリーミングデコード・エンコード（`qoa` / `codec-qoa`）**
+  - **純粋整数 4-tap Sign-Sign LMS 適応予測コーデック**：浮動小数点非依存（`i64` 昇格除算・重み発散抑止リセット・フレーム境界 `i16` 完全同期）により、Windows MSVC / WSL Debian glibc / WSL Alpine musl の全 3 環境で 1 ビットも違わない決定論的エンコード・デコードを実現。
+  - **静的ファイル／ストリーミング両モード対応**：`file_header.samples > 0`（静的モード・$O(1)$ サンプルフレーム精度シーク）および `file_header.samples == 0`（シークバック不要のストリーミングエンコード＋索引二分探索によるフレーム精度シーク）。
+  - **仕様厳格検証・クォータ防御**：`1..=31` ch、`1..=16,777,215` Hz、`1..=5,120` サンプル/フレーム、`fsize` 整合、端数スライス 0 埋め、0 フレームファイル拒否、`CodecQuota` 防御を完備。
+  - **自動判別・ファサード統合**：`probe_container` / `open_decoder` の `b"qoaf"` 自動接続、`dotrs_audio::codec::{QoaDecoder, QoaEncoder, QoaEncodeOptions, encode_qoa_bytes_*, decode_qoa_bytes_*, write_qoa_file_*}` を提供。
+
+## 継承機能（v0.1.1：Phase C 第 2 弾）
 
 - **AIFF / AIFF-C 双方向ストリーミングデコード・エンコード（`aiff` / `codec-aiff`）**
   - **80-bit IEEE 754（Apple SANE 10 バイト Big-Endian）サンプルレート変換**：純粋整数ビット演算のみ（x87 FPU 非依存・全環境 0 ULP 完全一致）で双方向変換・端数丸め・異常値拒否に対応。
@@ -393,6 +401,29 @@ pub fn roundtrip_aiff_and_au(samples: &[f32]) -> Result<(usize, usize), dotrs_au
     let (_, au_dec) = decode_bytes_to_f32(&au_bytes, &quota)
         .map_err(dotrs_audio::codec::map_codec_error)?;
     Ok((aiff_dec.len(), au_dec.len()))
+}
+```
+
+### QOA（Quite OK Audio）双方向変換・シーク例（v0.1.2）
+
+```rust
+use dotrs_audio::codec::{
+    AudioDecoder, CodecQuota, QoaEncodeOptions, decode_bytes_to_i16, encode_qoa_bytes_with_options,
+    open_decoder_from_bytes,
+};
+
+pub fn roundtrip_qoa(samples: &[f32]) -> Result<usize, dotrs_audio::AudioError> {
+    let opts = QoaEncodeOptions::new(48_000, 2);
+    let qoa_bytes = encode_qoa_bytes_with_options(samples, &opts)?;
+    let quota = CodecQuota::new();
+    let (_info, decoded) =
+        decode_bytes_to_i16(&qoa_bytes, &quota).map_err(dotrs_audio::codec::map_codec_error)?;
+    let mut dec =
+        open_decoder_from_bytes(&qoa_bytes, &quota).map_err(dotrs_audio::codec::map_codec_error)?;
+    let _ = dec
+        .seek_to_frame(0)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    Ok(decoded.len())
 }
 ```
 

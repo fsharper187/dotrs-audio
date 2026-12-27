@@ -36,6 +36,19 @@ pub use probe::{
 };
 #[cfg(feature = "fs")]
 pub use probe::{decode_file_to_f32, open_decoder_from_file, probe_file};
+#[cfg(feature = "qoa")]
+pub use qoa::{
+    QOA_DEQUANT_TAB, QOA_FILE_HEADER_BYTES, QOA_FRAME_HEADER_BYTES, QOA_FRAME_LEN,
+    QOA_INITIAL_WEIGHTS, QOA_LMS_BYTES_PER_CHANNEL, QOA_LMS_LEN, QOA_MAGIC, QOA_MAX_CHANNELS,
+    QOA_MAX_SAMPLE_RATE, QOA_RECIPROCAL_TAB, QOA_SCALEFACTOR_TAB, QOA_SLICE_BYTES, QOA_SLICE_LEN,
+    QOA_SLICES_PER_FRAME, QoaDecoder, QoaEncodeOptions, QoaEncoder, QoaFrameHeader, QoaLms,
+    decode_qoa_bytes_f32, decode_qoa_bytes_f64, decode_qoa_bytes_i16, decode_qoa_bytes_i32,
+    encode_qoa_bytes_f32, encode_qoa_bytes_f64, encode_qoa_bytes_i16, encode_qoa_bytes_i32,
+    expected_qoa_frame_bytes, pack_qoa_slice, qoa_dequant, qoa_div, qoa_quant, qoa_scalefactor,
+    unpack_qoa_slice,
+};
+#[cfg(all(feature = "qoa", feature = "fs"))]
+pub use qoa::{write_qoa_file_f32, write_qoa_file_f64, write_qoa_file_i16, write_qoa_file_i32};
 pub use quota::CodecQuota;
 pub use traits::{
     AudioDecoder, AudioEncoder, decode_all_f32, decode_all_f64, decode_all_i16, decode_all_i32,
@@ -61,9 +74,11 @@ pub mod error;
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub mod g711;
 pub mod io;
-#[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
+#[cfg(any(feature = "aiff", feature = "au", feature = "qoa", feature = "wav"))]
 pub mod pcm;
 pub mod probe;
+#[cfg(feature = "qoa")]
+pub mod qoa;
 pub mod quota;
 pub mod traits;
 pub mod types;

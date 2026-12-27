@@ -144,6 +144,19 @@ pub fn open_decoder<'a>(
                 "AU / SND 機能（au feature）が無効です",
             ))
         }
+        #[cfg(feature = "qoa")]
+        ContainerFormat::Qoa => {
+            let dec = crate::qoa::QoaDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "qoa"))]
+        ContainerFormat::Qoa => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "QOA 機能（qoa feature）が無効です",
+            ))
+        }
         #[cfg(feature = "wav")]
         ContainerFormat::Wav | ContainerFormat::Rf64 | ContainerFormat::Wave64 => {
             let dec = crate::wav::WavDecoder::open(reader, quota)?;
@@ -205,6 +218,19 @@ pub fn probe_stream(
             Err(CodecError::new(
                 CodecErrorKind::UnsupportedContainer,
                 "AU / SND 機能（au feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "qoa")]
+        ContainerFormat::Qoa => {
+            let parsed = crate::qoa::header::parse_qoa_stream(reader, quota)?;
+            Ok(parsed.info)
+        }
+        #[cfg(not(feature = "qoa"))]
+        ContainerFormat::Qoa => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "QOA 機能（qoa feature）が無効です",
             ))
         }
         #[cfg(feature = "wav")]

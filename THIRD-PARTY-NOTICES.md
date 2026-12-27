@@ -59,6 +59,27 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   standard encodings `1` (mu-law), `2` (signed 8-bit LPCM), `3` (16-bit BE
   LPCM), `4` (24-bit BE LPCM), `5` (32-bit BE LPCM), `6` (32-bit BE IEEE
   float), `7` (64-bit BE IEEE float), and `27` (A-law).
+- **Quite OK Audio Format (QOA) Specification Version 1.1** (`qoaformat.org`,
+  Dominic Szablewski): 8-byte file header (`qoaf`, 32-bit BE sample count with
+  `0` for streaming mode), self-contained frame header (8 bytes BE, 1..=31
+  channels, 24-bit sample rate, 1..=5120 frames, exact frame byte length),
+  4-tap Sign-Sign LMS predictor state (16 bytes BE per channel), 64-bit
+  channel-interleaved slices (4-bit `sf_quant` + 20 x 3-bit residuals), fixed
+  integer quantization/dequantization tables, and Q.16 reciprocal rounding
+  division. Clean-room implementation based on the public specification and MIT
+  License reference design below.
+  - Reference Notice: `Copyright (c) 2023, Dominic Szablewski - https://phoboslab.org`
+  - License: MIT License (Permission is hereby granted, free of charge, to any
+    person obtaining a copy of this software and associated documentation files
+    (the "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to permit
+    persons to whom the Software is furnished to do so, subject to the
+    following conditions: The above copyright notice and this permission notice
+    shall be included in all copies or substantial portions of the Software.
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.)
 - **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
   Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`
   (including `EnumAudioEndpoints`), `IMMDeviceCollection`, `IPropertyStore`
