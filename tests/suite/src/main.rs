@@ -10,6 +10,9 @@ mod test_capture;
 mod test_capture_safety;
 mod test_codec_aiff;
 mod test_codec_au;
+mod test_codec_flac;
+mod test_codec_flac_ext;
+mod test_codec_flac_vectors;
 mod test_codec_foundation;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
@@ -643,6 +646,42 @@ fn suite_main() -> i32 {
     run_case(
         "QOA 3 環境完全一致ダイジェスト検証",
         test_codec_qoa::test_qoa_three_env_deterministic_digests,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC CRC-8/CRC-16/MD5/UTF-8番号 ＆ RFC 9639 バイナリベクタ検証",
+        test_codec_flac::test_flac_crc_md5_utf8_and_rfc9639_vector,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC 全4サブフレーム予測（CONSTANT/VERBATIM/FIXED 0..4/LPC 1..32）完全可逆検証",
+        test_codec_flac::test_flac_all_subframe_predictors_lossless,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC 全ビット深度（8..32-bit・33-bit Side）・Wasted Bits・Rice/Rice2・8ch検証",
+        test_codec_flac::test_flac_bit_depths_stereo_33bit_rice_and_8ch,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC 複合メタデータ・SEEKTABLE有無シーク精度・自動判別・ファイル/Stream連携",
+        test_codec_flac_ext::test_flac_metadata_seek_probe_and_stream_bridge,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC RFC 9639 禁止パターン・CRC-8/CRC-16/MD5改ざん検知・CodecQuota防御",
+        test_codec_flac_ext::test_flac_forbidden_patterns_tamper_and_quota,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC 3 環境完全一致ダイジェスト検証",
+        test_codec_flac_ext::test_flac_three_env_deterministic_digests,
         &mut passed,
         &mut failed,
     );

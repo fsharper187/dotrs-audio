@@ -20,6 +20,10 @@ pub use crate::codec_bridge::{
     decode_audio_bytes_to_f32, fill_stream_from_decoder, map_codec_error, pump_decoder_to_stream,
     quota_to_codec_quota,
 };
+#[cfg(feature = "codec-flac")]
+pub use crate::codec_bridge::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32};
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub use crate::codec_bridge::{decode_flac_file_to_f32, decode_flac_file_to_i32};
 #[cfg(feature = "codec-aiff")]
 pub use dotrs_audio_codec::{
     AIFC_VERSION_1, AiffDecoder, AiffEncodeOptions, AiffEncoder, IMA4_PACKET_BYTES_PER_CHANNEL,
@@ -47,6 +51,14 @@ pub use dotrs_audio_codec::{
     DEFAULT_MS_ADPCM_SAMPLES_PER_BLOCK, WavDecoder, WavEncoder, encode_wav_bytes_f32,
     encode_wav_bytes_f64, encode_wav_bytes_i16, encode_wav_bytes_i32,
 };
+#[cfg(feature = "codec-flac")]
+pub use dotrs_audio_codec::{
+    FLAC_MAGIC, FLAC_SEEKPOINT_BYTES, FLAC_SEEKPOINT_PLACEHOLDER, FLAC_STREAMINFO_BYTES,
+    FlacChannelAssignment, FlacDecodeOptions, FlacDecoder, FlacFrameHeader, FlacFrameIndexEntry,
+    FlacMd5, FlacSeekPoint, FlacStreamInfo, FlacVorbisComments, decode_flac_bytes_f32,
+    decode_flac_bytes_f64, decode_flac_bytes_i16, decode_flac_bytes_i32, decode_flac_i32,
+    decode_flac_i32_with_options, flac_crc8, flac_crc8_byte, flac_crc16, flac_crc16_byte,
+};
 #[cfg(feature = "fs")]
 pub use dotrs_audio_codec::{
     FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
@@ -64,6 +76,8 @@ pub use dotrs_audio_codec::{
 };
 #[cfg(any(feature = "codec-aiff", feature = "codec-au", feature = "codec-wav"))]
 pub use dotrs_audio_codec::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub use dotrs_audio_codec::{decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32};
 #[cfg(all(feature = "codec-aiff", feature = "fs"))]
 pub use dotrs_audio_codec::{
     write_aiff_file_f32, write_aiff_file_f64, write_aiff_file_i16, write_aiff_file_i32,

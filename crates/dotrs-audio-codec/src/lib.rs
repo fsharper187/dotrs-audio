@@ -22,6 +22,16 @@ pub use au::{
 #[cfg(all(feature = "au", feature = "fs"))]
 pub use au::{write_au_file_f32, write_au_file_f64, write_au_file_i16, write_au_file_i32};
 pub use error::{CodecError, CodecErrorKind, CodecResult};
+#[cfg(feature = "flac")]
+pub use flac::{
+    FLAC_MAGIC, FLAC_SEEKPOINT_BYTES, FLAC_SEEKPOINT_PLACEHOLDER, FLAC_STREAMINFO_BYTES,
+    FlacChannelAssignment, FlacDecodeOptions, FlacDecoder, FlacFrameHeader, FlacFrameIndexEntry,
+    FlacMd5, FlacSeekPoint, FlacStreamInfo, FlacVorbisComments, decode_flac_bytes_f32,
+    decode_flac_bytes_f64, decode_flac_bytes_i16, decode_flac_bytes_i32, decode_flac_i32,
+    decode_flac_i32_with_options, flac_crc8, flac_crc8_byte, flac_crc16, flac_crc16_byte,
+};
+#[cfg(all(feature = "flac", feature = "fs"))]
+pub use flac::{decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32};
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub use g711::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
 pub use io::{
@@ -71,10 +81,18 @@ pub mod aiff;
 #[cfg(feature = "au")]
 pub mod au;
 pub mod error;
+#[cfg(feature = "flac")]
+pub mod flac;
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub mod g711;
 pub mod io;
-#[cfg(any(feature = "aiff", feature = "au", feature = "qoa", feature = "wav"))]
+#[cfg(any(
+    feature = "aiff",
+    feature = "au",
+    feature = "flac",
+    feature = "qoa",
+    feature = "wav"
+))]
 pub mod pcm;
 pub mod probe;
 #[cfg(feature = "qoa")]

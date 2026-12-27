@@ -403,6 +403,29 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             cstream.close();
         }
     }
+    // RFC 9639 最小有効 FLAC（1ch 16-bit 44.1kHz 16 サンプル CONSTANT 0 + MD5）到達プローブ
+    const MIN_FLAC: &[u8] = &[
+        0x66, 0x4C, 0x61, 0x43, 0x80, 0x00, 0x00, 0x22, 0x00, 0x10, 0x00, 0x10, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x0A, 0xC4, 0x40, 0xF0, 0x00, 0x00, 0x00, 0x10, 0x70, 0xBC, 0x8F, 0x4B,
+        0x72, 0xA8, 0x69, 0x21, 0x46, 0x8B, 0xF8, 0xE8, 0x44, 0x1D, 0xCE, 0x51, 0xFF, 0xF8, 0x69,
+        0x08, 0x00, 0x0F, 0x30, 0x00, 0x00, 0x00, 0x46, 0x80,
+    ];
+    let flac_cq = dotrs_audio::codec::CodecQuota::new();
+    let _ = black_box(dotrs_audio::codec::probe_bytes(MIN_FLAC, &flac_cq));
+    let _ = black_box(dotrs_audio::codec::decode_flac_bytes_to_i32(
+        MIN_FLAC,
+        &AudioQuota::new(),
+    ));
+    if let Ok(mut fdec) = dotrs_audio::codec::open_decoder_from_bytes(MIN_FLAC, &flac_cq)
+        && let Ok(mut cstream) = AudioOutputStream::create(&opts)
+    {
+        let _ = black_box(dotrs_audio::codec::pump_decoder_to_stream(
+            fdec.as_mut(),
+            &mut cstream,
+            4,
+        ));
+        cstream.close();
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

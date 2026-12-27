@@ -56,6 +56,7 @@ impl ContainerFormat {
 /// ストリームで扱うサンプル符号化形式です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WaveSampleEncoding {
+    Flac,
     G711ALaw,
     G711MuLaw,
     IeeeFloat32Be,
@@ -110,6 +111,7 @@ impl WaveSampleEncoding {
             | Self::IeeeFloat32Be
             | Self::IeeeFloat64Be
             | Self::Ima4Adpcm
+            | Self::Flac
             | Self::Qoa => 0,
         }
     }
@@ -118,7 +120,7 @@ impl WaveSampleEncoding {
     pub const fn bits_per_sample(self) -> u16 {
         match self {
             Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => 8,
-            Self::LpcmI16Le | Self::LpcmI16Be | Self::Qoa => 16,
+            Self::LpcmI16Le | Self::LpcmI16Be | Self::Flac | Self::Qoa => 16,
             Self::LpcmI24Le | Self::LpcmI24Be => 24,
             Self::LpcmI32Le | Self::LpcmI32Be | Self::IeeeFloat32Le | Self::IeeeFloat32Be => 32,
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
@@ -161,7 +163,7 @@ impl WaveSampleEncoding {
                 Some(4)
             }
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => Some(8),
-            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm | Self::Qoa => None,
+            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm | Self::Flac | Self::Qoa => None,
         }
     }
 }
@@ -231,7 +233,8 @@ impl AiffSampleEncoding {
             WaveSampleEncoding::LpcmI32Be => Some(Self::LpcmI32Be),
             WaveSampleEncoding::LpcmI32Le => Some(Self::LpcmI32Le),
             WaveSampleEncoding::LpcmU8 => Some(Self::LpcmU8),
-            WaveSampleEncoding::IeeeFloat32Le
+            WaveSampleEncoding::Flac
+            | WaveSampleEncoding::IeeeFloat32Le
             | WaveSampleEncoding::IeeeFloat64Le
             | WaveSampleEncoding::ImaAdpcm
             | WaveSampleEncoding::MsAdpcm

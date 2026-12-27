@@ -18,10 +18,14 @@ use dotrs_audio_codec::{AuEncodeOptions, encode_au_bytes_f32};
 use dotrs_audio_codec::{
     AudioDecoder, AudioStreamInfo, CodecError, CodecErrorKind, CodecQuota, decode_bytes_to_f32,
 };
+#[cfg(feature = "codec-flac")]
+use dotrs_audio_codec::{FlacStreamInfo, decode_flac_bytes_f32, decode_flac_i32};
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-wav")]
 use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+use dotrs_audio_codec::{decode_flac_file_f32, decode_flac_file_i32};
 use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
 
 use crate::stream::AudioOutputStream;
@@ -56,6 +60,7 @@ pub const fn map_codec_error(err: CodecError) -> AudioError {
         CodecErrorKind::InvalidMagic
         | CodecErrorKind::CorruptHeader
         | CodecErrorKind::CorruptData
+        | CodecErrorKind::ChecksumMismatch
         | CodecErrorKind::UnsupportedContainer
         | CodecErrorKind::UnsupportedEncoding => AudioErrorKind::UnsupportedFormat,
     };
@@ -152,6 +157,62 @@ pub fn write_au_file_with_options(
     options: &AuEncodeOptions,
 ) -> Result<(), AudioError> {
     write_au_file_with_options_path(path.as_path(), interleaved, options)
+}
+
+/// FLAC バイト列を `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(feature = "codec-flac")]
+pub fn decode_flac_bytes_to_f32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_flac_bytes_f32(data, &cq).map_err(map_codec_error)
+}
+
+/// FLAC バイト列を `AudioQuota` 防御付きで生の符号付き真値 `i32` へ可逆復号します。
+#[cfg(feature = "codec-flac")]
+pub fn decode_flac_bytes_to_i32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(FlacStreamInfo, Vec<i32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_flac_i32(data, &cq).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+fn decode_flac_file_to_f32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_flac_file_f32(path, &cq).map_err(map_codec_error)
+}
+
+/// FLAC ファイルを `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub fn decode_flac_file_to_f32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    decode_flac_file_to_f32_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+fn decode_flac_file_to_i32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(FlacStreamInfo, Vec<i32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_flac_file_i32(path, &cq).map_err(map_codec_error)
+}
+
+/// FLAC ファイルを `AudioQuota` 防御付きで生の符号付き真値 `i32` へ可逆復号します。
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub fn decode_flac_file_to_i32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(FlacStreamInfo, Vec<i32>), AudioError> {
+    decode_flac_file_to_i32_path(path.as_path(), quota)
 }
 
 /// 指定オプションで `f32` サンプル列を QOA バイト列へ符号化します。

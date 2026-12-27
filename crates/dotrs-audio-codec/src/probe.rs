@@ -144,6 +144,19 @@ pub fn open_decoder<'a>(
                 "AU / SND 機能（au feature）が無効です",
             ))
         }
+        #[cfg(feature = "flac")]
+        ContainerFormat::Flac => {
+            let dec = crate::flac::FlacDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "flac"))]
+        ContainerFormat::Flac => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "FLAC 機能（flac feature）が無効です",
+            ))
+        }
         #[cfg(feature = "qoa")]
         ContainerFormat::Qoa => {
             let dec = crate::qoa::QoaDecoder::open(reader, quota)?;
@@ -218,6 +231,19 @@ pub fn probe_stream(
             Err(CodecError::new(
                 CodecErrorKind::UnsupportedContainer,
                 "AU / SND 機能（au feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "flac")]
+        ContainerFormat::Flac => {
+            let parsed = crate::flac::metadata::parse_flac_metadata(reader, quota)?;
+            Ok(parsed.info)
+        }
+        #[cfg(not(feature = "flac"))]
+        ContainerFormat::Flac => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "FLAC 機能（flac feature）が無効です",
             ))
         }
         #[cfg(feature = "qoa")]

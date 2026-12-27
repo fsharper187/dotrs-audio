@@ -59,6 +59,17 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   standard encodings `1` (mu-law), `2` (signed 8-bit LPCM), `3` (16-bit BE
   LPCM), `4` (24-bit BE LPCM), `5` (32-bit BE LPCM), `6` (32-bit BE IEEE
   float), `7` (64-bit BE IEEE float), and `27` (A-law).
+- **IETF RFC 9639** (*Free Lossless Audio Codec (FLAC)*, December 2024):
+  Clean-room implementation of the FLAC stream marker (`fLaC`), metadata blocks
+  (`STREAMINFO`, `SEEKTABLE`, `VORBIS_COMMENT`), frame headers, CRC-8
+  (`0x07`) and CRC-16 (`0x8005`) checksums, UTF-8-like coded frame/sample
+  numbers with overlong rejection, stereo decorrelation (`LeftSide`,
+  `SideRight`, `MidSide`), `CONSTANT` / `VERBATIM` / `FIXED` / `LPC`
+  subframes, wasted bits, and Partitioned Rice / Rice2 residual decoding. No
+  GPL, LGPL, AGPL, MPL, or external FLAC library source code was copied.
+- **IETF RFC 1321** (*The MD5 Message-Digest Algorithm*): Clean-room pure
+  integer implementation of MD5 used solely for RFC 9639 §8.2 decoded audio
+  integrity verification (`STREAMINFO.md5_signature`).
 - **Quite OK Audio Format (QOA) Specification Version 1.1** (`qoaformat.org`,
   Dominic Szablewski): 8-byte file header (`qoaf`, 32-bit BE sample count with
   `0` for streaming mode), self-contained frame header (8 bytes BE, 1..=31

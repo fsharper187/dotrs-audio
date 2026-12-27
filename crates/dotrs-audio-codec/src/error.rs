@@ -5,6 +5,7 @@ use core::fmt;
 pub enum CodecErrorKind {
     AlreadyFinalized,
     ArithmeticOverflow,
+    ChecksumMismatch,
     ContainerSizeOverflow,
     CorruptData,
     CorruptHeader,
@@ -31,6 +32,9 @@ impl CodecErrorKind {
         match self {
             Self::AlreadyFinalized => "エンコーダはすでに確定済みです",
             Self::ArithmeticOverflow => "コーデックのサイズ計算で桁あふれが発生しました",
+            Self::ChecksumMismatch => {
+                "オーディオストリームのチェックサムまたは整合性ハッシュが一致しません"
+            }
             Self::ContainerSizeOverflow => "コンテナ形式が表現できるサイズ上限を超過しました",
             Self::CorruptData => "オーディオストリームのデータ部が破損しています",
             Self::CorruptHeader => "オーディオコンテナのヘッダが破損しています",

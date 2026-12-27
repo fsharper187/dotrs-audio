@@ -67,7 +67,7 @@ pub fn test_probe_all_magic_bytes_and_unsupported() -> Result<(), String> {
     }
 
     let quota = CodecQuota::new();
-    match open_decoder_from_bytes(b"fLaC\x00\x00\x00\x22dummy", &quota) {
+    match open_decoder_from_bytes(b"OggS\x00\x02\x00\x00dummy", &quota) {
         Err(err) if err.kind() == CodecErrorKind::UnsupportedContainer => {}
         _ => {
             return Err(String::from(

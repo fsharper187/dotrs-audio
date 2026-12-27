@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.2)
+# dotrs-audio (v0.1.3)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.2：Phase C 第 3 弾）
+## 主な特徴（v0.1.3：Phase C 第 4 弾）
+
+- **FLAC（IETF RFC 9639 標準準拠）可逆ストリーミングデコーダ統合（`flac` / `codec-flac`）**
+  - **全サブフレーム予測・残差復号対応**：`CONSTANT` / `VERBATIM` / `FIXED(0..=4)` / `LPC(1..=32)`、`i128` 積和による 33-bit Side サブフレーム完全非オーバーフロー復元、Wasted Bits、Partitioned Rice / Rice2（エスケープ含む）。
+  - **メタデータ・ステレオ相関・整合性検証**：`STREAMINFO`・`SEEKTABLE`（プレースホルダ除外・昇順検証）・`VORBIS_COMMENT`（LE 長さ・UTF-8）、`Independent` / `LeftSide` / `SideRight` / `MidSide` 相関復元、CRC-8（`0x07`）・CRC-16（`0x8005`）・Pure Safe Rust RFC 1321 ストリーミング MD5 検証。
+  - **サンプルフレーム精度シーク ＆ 可逆 `i32` 直接取得**：`SEEKTABLE` と学習済みフレーム索引の二分探索によるフレーム精度 `seek_to_frame`、生符号付き真値 `FlacDecoder::decode_i32` / `decode_flac_i32`、および `dotrs_audio::codec::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32, decode_flac_file_to_f32, decode_flac_file_to_i32}` を提供。
+
+## 継承機能（v0.1.2：Phase C 第 3 弾）
 
 - **QOA（Quite OK Audio Specification v1.1）双方向ストリーミングデコード・エンコード（`qoa` / `codec-qoa`）**
   - **純粋整数 4-tap Sign-Sign LMS 適応予測コーデック**：浮動小数点非依存（`i64` 昇格除算・重み発散抑止リセット・フレーム境界 `i16` 完全同期）により、Windows MSVC / WSL Debian glibc / WSL Alpine musl の全 3 環境で 1 ビットも違わない決定論的エンコード・デコードを実現。
@@ -424,6 +431,23 @@ pub fn roundtrip_qoa(samples: &[f32]) -> Result<usize, dotrs_audio::AudioError> 
         .seek_to_frame(0)
         .map_err(dotrs_audio::codec::map_codec_error)?;
     Ok(decoded.len())
+}
+```
+
+### FLAC（RFC 9639）可逆デコード・シーク例（v0.1.3）
+
+```rust
+use dotrs_audio::codec::{
+    AudioDecoder, CodecQuota, FlacDecodeOptions, FlacDecoder, SliceReader, decode_flac_i32,
+};
+
+pub fn decode_lossless_flac(flac_bytes: &[u8]) -> Result<usize, dotrs_audio::codec::CodecError> {
+    let quota = CodecQuota::new();
+    let (_info, raw_samples) = decode_flac_i32(flac_bytes, &quota)?;
+    let opts = FlacDecodeOptions::new().with_verify_md5(true).with_quota(quota);
+    let mut dec = FlacDecoder::open_seekable(SliceReader::new(flac_bytes), &opts)?;
+    let _ = dec.seek_to_frame(0)?;
+    Ok(raw_samples.len())
 }
 ```
 
