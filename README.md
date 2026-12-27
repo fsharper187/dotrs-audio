@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.3)
+# dotrs-audio (v0.1.4)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.3：Phase C 第 4 弾）
+## 主な特徴（v0.1.4：Phase C 第 5 弾）
+
+- **FLAC（IETF RFC 9639 標準準拠）可逆ストリーミングエンコーダ統合（`flac` / `codec-flac`）**
+  - **適応型ステレオ相関除去・決定論的 LPC・Rice / Rice2 最適化**：`Independent` / `LeftSide` / `SideRight` / `MidSide` / `Adaptive`（33-bit Side 完全非オーバーフロー `i64` 演算）、Pure IEEE 754 `f64` 四則演算のみによる Welch 放物線窓＋Levinson-Durbin 法（`LPC 1..=32`、`FIXED 0..=4`、`CONSTANT`、`VERBATIM` 安全上限、Wasted Bits 検出）、Rice / Rice2 / Escape 自動選択。
+  - **メタデータ生成・シークバック確定・自己検証**：ストリーミング RFC 1321 MD5、CRC-8（`0x07`）/ CRC-16（`0x8005`）、`SEEKTABLE` プレースホルダ予約＆シークバック更新、`VORBIS_COMMENT`（32-bit LE 長さ・キー検証）、`PADDING`、`options.verify` によるフレーム即時復号照合。
+  - **生整数 `i32` 完全可逆書き込み ＆ ファサード統合**：圧縮レベル `Level0..=Level8`、`FlacEncoder::create` / `encode_i32` / `write_frames_i32`、`AudioEncoder` 実装、`encode_flac_i32` / `encode_flac_bytes_*` / `write_flac_file_*` および `dotrs_audio::codec::{encode_flac_bytes_with_options, encode_flac_i32_with_options, write_flac_file_with_options, write_flac_i32_file_with_options}` を提供。
+
+## 継承機能（v0.1.3：Phase C 第 4 弾）
 
 - **FLAC（IETF RFC 9639 標準準拠）可逆ストリーミングデコーダ統合（`flac` / `codec-flac`）**
   - **全サブフレーム予測・残差復号対応**：`CONSTANT` / `VERBATIM` / `FIXED(0..=4)` / `LPC(1..=32)`、`i128` 積和による 33-bit Side サブフレーム完全非オーバーフロー復元、Wasted Bits、Partitioned Rice / Rice2（エスケープ含む）。
@@ -434,18 +441,29 @@ pub fn roundtrip_qoa(samples: &[f32]) -> Result<usize, dotrs_audio::AudioError> 
 }
 ```
 
-### FLAC（RFC 9639）可逆デコード・シーク例（v0.1.3）
+### FLAC（RFC 9639）可逆エンコード・デコード・シーク例（v0.1.4）
 
 ```rust
 use dotrs_audio::codec::{
-    AudioDecoder, CodecQuota, FlacDecodeOptions, FlacDecoder, SliceReader, decode_flac_i32,
+    AudioDecoder, CodecQuota, FlacCompressionLevel, FlacDecodeOptions, FlacDecoder,
+    FlacEncodeOptions, FlacStereoMode, SliceReader, decode_flac_i32, encode_flac_i32,
 };
 
-pub fn decode_lossless_flac(flac_bytes: &[u8]) -> Result<usize, dotrs_audio::codec::CodecError> {
+pub fn roundtrip_lossless_flac(raw_i32: &[i32]) -> Result<usize, dotrs_audio::codec::CodecError> {
+    let enc_opts = FlacEncodeOptions::new()
+        .with_sample_rate(48_000)
+        .with_channels(2)
+        .with_bits_per_sample(24)
+        .with_compression_level(FlacCompressionLevel::Level5)
+        .with_stereo_mode(FlacStereoMode::Adaptive)
+        .with_seek_table(8, 4_096)
+        .with_vorbis_comment("TITLE", "demo")
+        .with_verify(true);
+    let flac_bytes = encode_flac_i32(raw_i32, &enc_opts)?;
     let quota = CodecQuota::new();
-    let (_info, raw_samples) = decode_flac_i32(flac_bytes, &quota)?;
-    let opts = FlacDecodeOptions::new().with_verify_md5(true).with_quota(quota);
-    let mut dec = FlacDecoder::open_seekable(SliceReader::new(flac_bytes), &opts)?;
+    let (_info, raw_samples) = decode_flac_i32(&flac_bytes, &quota)?;
+    let dec_opts = FlacDecodeOptions::new().with_verify_md5(true).with_quota(quota);
+    let mut dec = FlacDecoder::open_seekable(SliceReader::new(&flac_bytes), &dec_opts)?;
     let _ = dec.seek_to_frame(0)?;
     Ok(raw_samples.len())
 }

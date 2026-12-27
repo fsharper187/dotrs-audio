@@ -426,6 +426,31 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         ));
         cstream.close();
     }
+    let flac_enc_opts = dotrs_audio::codec::FlacEncodeOptions::new()
+        .with_sample_rate(48_000)
+        .with_channels(2)
+        .with_bits_per_sample(24)
+        .with_compression_level(dotrs_audio::codec::FlacCompressionLevel::Level5)
+        .with_block_size(32)
+        .with_stereo_mode(dotrs_audio::codec::FlacStereoMode::Adaptive)
+        .with_seek_table(2, 32)
+        .with_vorbis_comment("TITLE", "probe")
+        .with_padding_bytes(16)
+        .with_verify(true);
+    let flac_raw_stereo = [0i32, 100, -100, 200, 300, -300, 400, -400];
+    let _ = black_box(dotrs_audio::codec::encode_flac_i32_with_options(
+        &flac_raw_stereo,
+        &flac_enc_opts,
+    ));
+    let _ = black_box(dotrs_audio::codec::encode_flac_bytes_with_options(
+        &codec_wave,
+        &flac_enc_opts,
+    ));
+    let _ = black_box(dotrs_audio::codec::write_flac_file_with_options(
+        "__flac_probe__.flac",
+        &codec_wave,
+        &flac_enc_opts,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

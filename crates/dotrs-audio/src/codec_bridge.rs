@@ -19,13 +19,18 @@ use dotrs_audio_codec::{
     AudioDecoder, AudioStreamInfo, CodecError, CodecErrorKind, CodecQuota, decode_bytes_to_f32,
 };
 #[cfg(feature = "codec-flac")]
-use dotrs_audio_codec::{FlacStreamInfo, decode_flac_bytes_f32, decode_flac_i32};
+use dotrs_audio_codec::{
+    FlacEncodeOptions, FlacStreamInfo, decode_flac_bytes_f32, decode_flac_i32,
+    encode_flac_bytes_f32, encode_flac_i32,
+};
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-wav")]
 use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
-use dotrs_audio_codec::{decode_flac_file_f32, decode_flac_file_i32};
+use dotrs_audio_codec::{
+    decode_flac_file_f32, decode_flac_file_i32, write_flac_file_f32, write_flac_file_i32,
+};
 use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
 
 use crate::stream::AudioOutputStream;
@@ -213,6 +218,62 @@ pub fn decode_flac_file_to_i32(
     quota: &AudioQuota,
 ) -> Result<(FlacStreamInfo, Vec<i32>), AudioError> {
     decode_flac_file_to_i32_path(path.as_path(), quota)
+}
+
+/// 指定オプションで `f32` サンプル列を FLAC バイト列へ符号化します。
+#[cfg(feature = "codec-flac")]
+pub fn encode_flac_bytes_with_options(
+    interleaved: &[f32],
+    options: &FlacEncodeOptions,
+) -> Result<Vec<u8>, AudioError> {
+    encode_flac_bytes_f32(interleaved, options).map_err(map_codec_error)
+}
+
+/// 指定オプションで宣言ビット深度の右詰め生 `i32` サンプル列を FLAC バイト列へ可逆符号化します。
+#[cfg(feature = "codec-flac")]
+pub fn encode_flac_i32_with_options(
+    interleaved_raw: &[i32],
+    options: &FlacEncodeOptions,
+) -> Result<Vec<u8>, AudioError> {
+    encode_flac_i32(interleaved_raw, options).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+fn write_flac_file_with_options_path(
+    path: Path<'_>,
+    interleaved: &[f32],
+    options: &FlacEncodeOptions,
+) -> Result<(), AudioError> {
+    write_flac_file_f32(path, interleaved, options).map_err(map_codec_error)
+}
+
+/// 指定オプションで `f32` サンプル列を FLAC ファイルへ書き出します。
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub fn write_flac_file_with_options(
+    path: impl AsPath,
+    interleaved: &[f32],
+    options: &FlacEncodeOptions,
+) -> Result<(), AudioError> {
+    write_flac_file_with_options_path(path.as_path(), interleaved, options)
+}
+
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+fn write_flac_i32_file_with_options_path(
+    path: Path<'_>,
+    interleaved_raw: &[i32],
+    options: &FlacEncodeOptions,
+) -> Result<(), AudioError> {
+    write_flac_file_i32(path, interleaved_raw, options).map_err(map_codec_error)
+}
+
+/// 指定オプションで宣言ビット深度の右詰め生 `i32` サンプル列を FLAC ファイルへ可逆書き出しします。
+#[cfg(all(feature = "codec-flac", feature = "fs"))]
+pub fn write_flac_i32_file_with_options(
+    path: impl AsPath,
+    interleaved_raw: &[i32],
+    options: &FlacEncodeOptions,
+) -> Result<(), AudioError> {
+    write_flac_i32_file_with_options_path(path.as_path(), interleaved_raw, options)
 }
 
 /// 指定オプションで `f32` サンプル列を QOA バイト列へ符号化します。

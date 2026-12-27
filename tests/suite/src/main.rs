@@ -11,6 +11,8 @@ mod test_capture_safety;
 mod test_codec_aiff;
 mod test_codec_au;
 mod test_codec_flac;
+mod test_codec_flac_enc;
+mod test_codec_flac_enc_ext;
 mod test_codec_flac_ext;
 mod test_codec_flac_vectors;
 mod test_codec_foundation;
@@ -682,6 +684,54 @@ fn suite_main() -> i32 {
     run_case(
         "FLAC 3 環境完全一致ダイジェスト検証",
         test_codec_flac_ext::test_flac_three_env_deterministic_digests,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: 全予測・Wasted Bits・VERBATIM上限・圧縮率検証",
+        test_codec_flac_enc::test_flac_enc_subframes_predictors_and_wasted_bits,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: 4〜32bit・1〜8ch・分割書込・極短ストリーム検証",
+        test_codec_flac_enc::test_flac_enc_bit_depths_multichannel_and_streaming,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: ステレオ相関5モード・33-bit Side極限検証",
+        test_codec_flac_enc::test_flac_enc_stereo_modes_and_33bit_side_extremes,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: Level0〜8・LPC32・Rice2/Escape・非標準レート検証",
+        test_codec_flac_enc::test_flac_enc_levels_lpc32_rice2_and_rates,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: MD5・改ざん検知・SEEKTABLEシーク・VORBIS_COMMENT検証",
+        test_codec_flac_enc_ext::test_flac_enc_metadata_md5_seektable_and_comments,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: 自動判別・ファイル往復・ChiptuneSynth統合検証",
+        test_codec_flac_enc_ext::test_flac_enc_probe_file_and_synth_integration,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: 不正設定・クォータ・レンジ外・状態違反の非パニック拒否",
+        test_codec_flac_enc_ext::test_flac_enc_invalid_options_quota_and_state_errors,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "FLAC エンコーダ: 3環境ビット完全一致ダイジェスト検証",
+        test_codec_flac_enc_ext::test_flac_enc_three_env_deterministic_digests,
         &mut passed,
         &mut failed,
     );
