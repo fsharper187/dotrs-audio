@@ -378,3 +378,46 @@ pub fn decode_file_to_f32(
 ) -> CodecResult<(AudioStreamInfo, Vec<f32>)> {
     decode_file_to_f32_path(path.as_path(), quota)
 }
+
+/// シーク可能な Ogg ストリームの初期 BOS ページ群を検査し、主論理ストリーム情報を返します。
+#[cfg(feature = "ogg")]
+pub fn probe_ogg_stream(
+    reader: &mut dyn CodecReadSeek,
+    quota: &CodecQuota,
+) -> CodecResult<crate::ogg::OggBosInfo> {
+    let start = reader.position()?;
+    let options = crate::ogg::OggDemuxOptions::new().with_quota(*quota);
+    let result = match crate::ogg::OggDemuxer::open(&mut *reader, options) {
+        Ok(demux) => demux.primary_bos_info().copied().ok_or_else(|| {
+            CodecError::new(
+                CodecErrorKind::CorruptHeader,
+                "Ogg ストリーム先頭に有効な BOS ページが存在しません",
+            )
+        }),
+        Err(err) => Err(err),
+    };
+    let _ = reader.seek_abs(start);
+    result
+}
+
+/// バイトスライスの Ogg BOS ページを検査し、主論理ストリーム情報を返します。
+#[cfg(feature = "ogg")]
+pub fn probe_ogg_bytes(data: &[u8], quota: &CodecQuota) -> CodecResult<crate::ogg::OggBosInfo> {
+    let mut reader = SliceReader::new(data);
+    probe_ogg_stream(&mut reader, quota)
+}
+
+#[cfg(all(feature = "ogg", feature = "fs"))]
+fn probe_ogg_file_path(path: Path<'_>, quota: &CodecQuota) -> CodecResult<crate::ogg::OggBosInfo> {
+    let mut reader = FileReader::open(path)?;
+    probe_ogg_stream(&mut reader, quota)
+}
+
+/// Ogg ファイルの BOS ページを検査し、主論理ストリーム情報を返します。
+#[cfg(all(feature = "ogg", feature = "fs"))]
+pub fn probe_ogg_file(
+    path: impl AsPath,
+    quota: &CodecQuota,
+) -> CodecResult<crate::ogg::OggBosInfo> {
+    probe_ogg_file_path(path.as_path(), quota)
+}

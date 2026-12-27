@@ -451,6 +451,47 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         &codec_wave,
         &flac_enc_opts,
     ));
+    let ogg_crc = black_box(dotrs_audio::codec::ogg_crc32(b"OggS"));
+    let _ = black_box(ogg_crc);
+    let ogg_bos = [
+        b'O', b'p', b'u', b's', b'H', b'e', b'a', b'd', 1, 2, 0x38, 0x01, 0x80, 0xBB, 0x00, 0x00,
+        0, 0, 0,
+    ];
+    let ogg_mux_opts = dotrs_audio::codec::OggMuxOptions::new()
+        .with_stream_serial(7)
+        .with_max_page_payload_bytes(512);
+    let ogg_hdrs: [&[u8]; 1] = [b"OpusTags"];
+    let ogg_data: [(&[u8], i64); 1] = [(b"packet0", 960)];
+    if let Ok(ogg_bytes) = dotrs_audio::codec::mux_ogg_bytes_with_options(
+        &ogg_bos,
+        &ogg_hdrs,
+        &ogg_data,
+        &ogg_mux_opts,
+    ) {
+        let aq = AudioQuota::new();
+        let _ = black_box(dotrs_audio::codec::probe_ogg_bytes_with_quota(
+            &ogg_bytes, &aq,
+        ));
+        let _ = black_box(dotrs_audio::codec::demux_ogg_bytes_with_quota(
+            &ogg_bytes, &aq,
+        ));
+        let demux_opts = dotrs_audio::codec::OggDemuxOptions::new();
+        if let Ok(mut odemux) = dotrs_audio::codec::OggDemuxer::open(
+            dotrs_audio::codec::SliceReader::new(&ogg_bytes),
+            demux_opts,
+        ) {
+            let _ = black_box(odemux.total_granules());
+            let _ = black_box(odemux.seek_to_granule(960, 0));
+            let _ = black_box(odemux.next_packet());
+        }
+    }
+    let _ = black_box(dotrs_audio::codec::write_ogg_file_with_options(
+        "__ogg_probe__.ogg",
+        &ogg_bos,
+        &ogg_hdrs,
+        &ogg_data,
+        &ogg_mux_opts,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

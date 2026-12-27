@@ -16,6 +16,8 @@ mod test_codec_flac_enc_ext;
 mod test_codec_flac_ext;
 mod test_codec_flac_vectors;
 mod test_codec_foundation;
+mod test_codec_ogg;
+mod test_codec_ogg_seek;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
 mod test_codec_wav_comp;
@@ -732,6 +734,48 @@ fn suite_main() -> i32 {
     run_case(
         "FLAC エンコーダ: 3環境ビット完全一致ダイジェスト検証",
         test_codec_flac_enc_ext::test_flac_enc_three_env_deterministic_digests,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg CRC-32 検証とページ改ざん検出",
+        test_codec_ogg::test_ogg_direct_crc32_and_page_tamper,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg 255 レーシング境界と Granule 規則",
+        test_codec_ogg::test_ogg_lacing_boundaries_and_granule_rules,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg BOS コーデック識別とプローブ連携",
+        test_codec_ogg::test_ogg_bos_codec_identification_and_probe,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg Granule 二分探索シークと Preroll",
+        test_codec_ogg_seek::test_ogg_granule_binary_seek_and_preroll,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg 多重化ストリームと連鎖ストリーム",
+        test_codec_ogg_seek::test_ogg_multiplexed_and_chained_streams,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg 破損再同期と Quota パケット爆弾防御",
+        test_codec_ogg_seek::test_ogg_resync_corrupt_and_quota_defense,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Ogg ファイル往復と 3 環境ダイジェスト",
+        test_codec_ogg_seek::test_ogg_file_bridge_and_three_env_digests,
         &mut passed,
         &mut failed,
     );

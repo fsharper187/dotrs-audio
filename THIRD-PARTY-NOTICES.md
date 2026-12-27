@@ -59,6 +59,20 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   standard encodings `1` (mu-law), `2` (signed 8-bit LPCM), `3` (16-bit BE
   LPCM), `4` (24-bit BE LPCM), `5` (32-bit BE LPCM), `6` (32-bit BE IEEE
   float), `7` (64-bit BE IEEE float), and `27` (A-law).
+- **IETF RFC 3533** (*The Ogg Encapsulation Format Version 0*) & **IETF RFC 5334** (*Ogg Media Types*):
+  Clean-room implementation of the Ogg page framing (`OggS` capture pattern,
+  stream structure version `0`, `CONTINUED` / `BOS` / `EOS` header type flags,
+  64-bit little-endian `granule_position` including `-1`, serial number, page
+  sequence number, direct MSB-first CRC-32 with polynomial `0x04C11DB7`, init
+  `0`, xorout `0`), 255-byte lacing segmentation, streaming packet
+  reassembly/fragmentation, multiplexed/chained logical streams, and binary
+  granule-position seeking.
+- **IETF RFC 7845 §3–5** (*Ogg Encapsulation for the Opus Audio Codec*):
+  BOS identification header parsing (`OpusHead`, version, channels, `pre_skip`,
+  `input_sample_rate`, `output_gain`, `mapping_family`, 48 kHz granule rate).
+- **IETF RFC 9639 §10** (*FLAC-in-Ogg Mapping*):
+  BOS identification header parsing (`\x7FFLAC`, major/minor version, header
+  packet count, `fLaC`, and embedded 34-byte `STREAMINFO` attributes).
 - **IETF RFC 9639** (*Free Lossless Audio Codec (FLAC)*, December 2024):
   Clean-room implementation of the FLAC stream marker (`fLaC`), metadata blocks
   (`STREAMINFO`, `SEEKTABLE`, `VORBIS_COMMENT`, `PADDING`), frame headers, CRC-8

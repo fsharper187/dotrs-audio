@@ -1,8 +1,16 @@
-# dotrs-audio (v0.1.4)
+# dotrs-audio (v0.1.5)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.4：Phase C 第 5 弾）
+## 主な特徴（v0.1.5：Phase C 第 6 弾）
+
+- **Ogg コンテナ層（RFC 3533 / RFC 5334 標準準拠）デマルチプレクサ ＆ マルチプレクサ統合（`ogg` / `codec-ogg`）**
+  - **直接 MSB-first CRC-32（`0x04C1_1DB7`）**：初期値 `0`・最終 XOR `0`・非反転ルックアップテーブル（直接添字ゼロ）およびページ複製ゼロのストリーミング算出 `compute_ogg_page_crc` を実装。
+  - **ページフレーミング ＆ BOS コーデック識別**：固定 27 バイトヘッダ、255 レーシング値テーブル、CRC 検証付き再同期リーダー `OggSyncReader` / `sync_next_page`、および Vorbis / Opus（RFC 7845 §5.1）/ Ogg FLAC（RFC 9639 §10.1）/ Speex / Theora / Skeleton の BOS 属性抽出（`identify_ogg_bos_payload` / `parse_ogg_bos_info`）。
+  - **パケット再構成 `OggDemuxer` ＆ 分割 `OggMuxer`**：255 バイト境界・`65_025` バイト終端 `0`B 次ページ分離・複数ページ跨ぎ巨大パケット・同一ページ複数完了パケット Granule `-1`/最終継承規則・多重化シリアルフィルタ・連鎖ストリーム（Chained Ogg）・`CodecQuota` メモリ爆弾防御を完備。
+  - **Granule Position 二分探索シーク**：`total_granules` 高速末尾取得、`preroll_granules` 対応 `seek_to_granule`（`P_prev.offset` 着地＋末尾未完了継続セグメント保持によりページ跨ぎパケット欠落ゼロ）。
+
+## 継承機能（v0.1.4：Phase C 第 5 弾）
 
 - **FLAC（IETF RFC 9639 標準準拠）可逆ストリーミングエンコーダ統合（`flac` / `codec-flac`）**
   - **適応型ステレオ相関除去・決定論的 LPC・Rice / Rice2 最適化**：`Independent` / `LeftSide` / `SideRight` / `MidSide` / `Adaptive`（33-bit Side 完全非オーバーフロー `i64` 演算）、Pure IEEE 754 `f64` 四則演算のみによる Welch 放物線窓＋Levinson-Durbin 法（`LPC 1..=32`、`FIXED 0..=4`、`CONSTANT`、`VERBATIM` 安全上限、Wasted Bits 検出）、Rice / Rice2 / Escape 自動選択。
@@ -466,6 +474,32 @@ pub fn roundtrip_lossless_flac(raw_i32: &[i32]) -> Result<usize, dotrs_audio::co
     let mut dec = FlacDecoder::open_seekable(SliceReader::new(&flac_bytes), &dec_opts)?;
     let _ = dec.seek_to_frame(0)?;
     Ok(raw_samples.len())
+}
+```
+
+### Ogg（RFC 3533）マルチプレクス・デマルチプレクス・Granule 二分探索シーク例（v0.1.5）
+
+```rust
+use dotrs_audio::codec::{
+    CodecError, OggDemuxOptions, OggDemuxer, OggMuxOptions, SliceReader, mux_ogg_bytes,
+    probe_ogg_bytes,
+};
+
+pub fn roundtrip_ogg_container(bos_opus_head: &[u8]) -> Result<usize, CodecError> {
+    let mux_opts = OggMuxOptions::new().with_stream_serial(1);
+    let headers: [&[u8]; 1] = [b"OpusTags"];
+    let packets: [(&[u8], i64); 2] = [(b"pkt0", 960), (b"pkt1", 1_920)];
+    let ogg_bytes = mux_ogg_bytes(bos_opus_head, &headers, &packets, &mux_opts)?;
+    let demux_opts = OggDemuxOptions::new();
+    let _bos_info = probe_ogg_bytes(&ogg_bytes, demux_opts.quota())?;
+    let mut demux = OggDemuxer::open(SliceReader::new(&ogg_bytes), demux_opts)?;
+    let _total = demux.total_granules()?;
+    let _seek = demux.seek_to_granule(1_920, 0)?;
+    let mut count = 0usize;
+    while let Some(_pkt) = demux.next_packet()? {
+        count = count.saturating_add(1);
+    }
+    Ok(count)
 }
 ```
 

@@ -45,6 +45,20 @@ pub use io::{
 };
 #[cfg(feature = "fs")]
 pub use io::{FileReader, FileWriter};
+#[cfg(feature = "ogg")]
+pub use ogg::{
+    DEFAULT_OGG_MAX_PAGE_PAYLOAD_BYTES, DEFAULT_OGG_STREAM_SERIAL, OGG_CAPTURE_PATTERN,
+    OGG_CRC32_POLY, OGG_CRC32_TABLE, OGG_GRANULE_UNKNOWN, OGG_MAX_PAGE_BODY_BYTES,
+    OGG_MAX_PAGE_BYTES, OGG_MAX_SEGMENT_LEN, OGG_MAX_SEGMENTS, OGG_PAGE_FIXED_HEADER_BYTES,
+    OGG_STREAM_STRUCTURE_VERSION, OggBosInfo, OggDemuxOptions, OggDemuxer, OggMuxOptions, OggMuxer,
+    OggPacket, OggPage, OggPageFlags, OggPageHeader, OggSeekResult, OggStreamCodec, OggSyncReader,
+    compute_ogg_page_crc, demux_ogg_bytes, identify_ogg_bos_payload, mux_ogg_bytes, ogg_crc32,
+    ogg_crc32_byte, ogg_crc32_update, parse_ogg_bos_info, sync_next_page,
+};
+#[cfg(all(feature = "ogg", feature = "fs"))]
+pub use ogg::{demux_ogg_file, write_ogg_file};
+#[cfg(all(feature = "ogg", feature = "fs"))]
+pub use probe::probe_ogg_file;
 pub use probe::{
     GUID_W64_RIFF, GUID_W64_WAVE, decode_bytes_to_f32, decode_bytes_to_f64, decode_bytes_to_i16,
     decode_bytes_to_i32, open_decoder, open_decoder_from_bytes, probe_bytes, probe_container,
@@ -52,6 +66,8 @@ pub use probe::{
 };
 #[cfg(feature = "fs")]
 pub use probe::{decode_file_to_f32, open_decoder_from_file, probe_file};
+#[cfg(feature = "ogg")]
+pub use probe::{probe_ogg_bytes, probe_ogg_stream};
 #[cfg(feature = "qoa")]
 pub use qoa::{
     QOA_DEQUANT_TAB, QOA_FILE_HEADER_BYTES, QOA_FRAME_HEADER_BYTES, QOA_FRAME_LEN,
@@ -92,6 +108,8 @@ pub mod flac;
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub mod g711;
 pub mod io;
+#[cfg(feature = "ogg")]
+pub mod ogg;
 #[cfg(any(
     feature = "aiff",
     feature = "au",

@@ -23,6 +23,11 @@ use dotrs_audio_codec::{
     FlacEncodeOptions, FlacStreamInfo, decode_flac_bytes_f32, decode_flac_i32,
     encode_flac_bytes_f32, encode_flac_i32,
 };
+#[cfg(feature = "codec-ogg")]
+use dotrs_audio_codec::{
+    OggBosInfo, OggDemuxOptions, OggMuxOptions, OggPacket, demux_ogg_bytes, mux_ogg_bytes,
+    probe_ogg_bytes,
+};
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-wav")]
@@ -31,6 +36,8 @@ use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
 use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i32, write_flac_file_f32, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+use dotrs_audio_codec::{demux_ogg_file, probe_ogg_file, write_ogg_file};
 use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
 
 use crate::stream::AudioOutputStream;
@@ -330,6 +337,103 @@ pub fn write_wav_file_with_options(
     options: &WavEncodeOptions,
 ) -> Result<(), AudioError> {
     write_wav_file_with_options_path(path.as_path(), interleaved, options)
+}
+
+/// Ogg バイト列の BOS ページを `AudioQuota` 防御付きで検査します。
+#[cfg(feature = "codec-ogg")]
+pub fn probe_ogg_bytes_with_quota(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<OggBosInfo, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    probe_ogg_bytes(data, &cq).map_err(map_codec_error)
+}
+
+/// Ogg バイト列をデマルチプレクスし、主 BOS 情報と全パケット列を返します。
+#[cfg(feature = "codec-ogg")]
+pub fn demux_ogg_bytes_with_quota(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(OggBosInfo, Vec<OggPacket>), AudioError> {
+    let options = OggDemuxOptions::new().with_quota(quota_to_codec_quota(quota));
+    demux_ogg_bytes(data, &options).map_err(map_codec_error)
+}
+
+/// BOS・ヘッダ群・データパケット列をインメモリ Ogg バイト列へマルチプレクスします。
+#[cfg(feature = "codec-ogg")]
+pub fn mux_ogg_bytes_with_options(
+    bos_payload: &[u8],
+    header_packets: &[&[u8]],
+    data_packets: &[(&[u8], i64)],
+    options: &OggMuxOptions,
+) -> Result<Vec<u8>, AudioError> {
+    mux_ogg_bytes(bos_payload, header_packets, data_packets, options).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+fn probe_ogg_file_with_quota_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<OggBosInfo, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    probe_ogg_file(path, &cq).map_err(map_codec_error)
+}
+
+/// Ogg ファイルの BOS ページを `AudioQuota` 防御付きで検査します。
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+pub fn probe_ogg_file_with_quota(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<OggBosInfo, AudioError> {
+    probe_ogg_file_with_quota_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+fn demux_ogg_file_with_quota_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(OggBosInfo, Vec<OggPacket>), AudioError> {
+    let options = OggDemuxOptions::new().with_quota(quota_to_codec_quota(quota));
+    demux_ogg_file(path, &options).map_err(map_codec_error)
+}
+
+/// Ogg ファイルをデマルチプレクスし、主 BOS 情報と全パケット列を返します。
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+pub fn demux_ogg_file_with_quota(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(OggBosInfo, Vec<OggPacket>), AudioError> {
+    demux_ogg_file_with_quota_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+fn write_ogg_file_with_options_path(
+    path: Path<'_>,
+    bos_payload: &[u8],
+    header_packets: &[&[u8]],
+    data_packets: &[(&[u8], i64)],
+    options: &OggMuxOptions,
+) -> Result<(), AudioError> {
+    write_ogg_file(path, bos_payload, header_packets, data_packets, options)
+        .map_err(map_codec_error)
+}
+
+/// BOS・ヘッダ群・データパケット列を `.ogg` ファイルへ書き出します。
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+pub fn write_ogg_file_with_options(
+    path: impl AsPath,
+    bos_payload: &[u8],
+    header_packets: &[&[u8]],
+    data_packets: &[(&[u8], i64)],
+    options: &OggMuxOptions,
+) -> Result<(), AudioError> {
+    write_ogg_file_with_options_path(
+        path.as_path(),
+        bos_payload,
+        header_packets,
+        data_packets,
+        options,
+    )
 }
 
 /// `AudioDecoder` からヒープ確保ゼロの固定長スタックチャンク経由で `AudioOutputStream` へ供給します。

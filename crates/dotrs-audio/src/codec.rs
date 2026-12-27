@@ -24,6 +24,14 @@ pub use crate::codec_bridge::{
 pub use crate::codec_bridge::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 pub use crate::codec_bridge::{decode_flac_file_to_f32, decode_flac_file_to_i32};
+#[cfg(feature = "codec-ogg")]
+pub use crate::codec_bridge::{
+    demux_ogg_bytes_with_quota, mux_ogg_bytes_with_options, probe_ogg_bytes_with_quota,
+};
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+pub use crate::codec_bridge::{
+    demux_ogg_file_with_quota, probe_ogg_file_with_quota, write_ogg_file_with_options,
+};
 #[cfg(feature = "codec-flac")]
 pub use crate::codec_bridge::{encode_flac_bytes_with_options, encode_flac_i32_with_options};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
@@ -54,6 +62,17 @@ pub use dotrs_audio_codec::{
     DEFAULT_IMA_ADPCM_SAMPLES_PER_BLOCK, DEFAULT_MS_ADPCM_COEFFS,
     DEFAULT_MS_ADPCM_SAMPLES_PER_BLOCK, WavDecoder, WavEncoder, encode_wav_bytes_f32,
     encode_wav_bytes_f64, encode_wav_bytes_i16, encode_wav_bytes_i32,
+};
+#[cfg(feature = "codec-ogg")]
+pub use dotrs_audio_codec::{
+    DEFAULT_OGG_MAX_PAGE_PAYLOAD_BYTES, DEFAULT_OGG_STREAM_SERIAL, OGG_CAPTURE_PATTERN,
+    OGG_CRC32_POLY, OGG_CRC32_TABLE, OGG_GRANULE_UNKNOWN, OGG_MAX_PAGE_BODY_BYTES,
+    OGG_MAX_PAGE_BYTES, OGG_MAX_SEGMENT_LEN, OGG_MAX_SEGMENTS, OGG_PAGE_FIXED_HEADER_BYTES,
+    OGG_STREAM_STRUCTURE_VERSION, OggBosInfo, OggDemuxOptions, OggDemuxer, OggMuxOptions, OggMuxer,
+    OggPacket, OggPage, OggPageFlags, OggPageHeader, OggSeekResult, OggStreamCodec, OggSyncReader,
+    compute_ogg_page_crc, demux_ogg_bytes, identify_ogg_bos_payload, mux_ogg_bytes, ogg_crc32,
+    ogg_crc32_byte, ogg_crc32_update, parse_ogg_bos_info, probe_ogg_bytes, probe_ogg_stream,
+    sync_next_page,
 };
 #[cfg(feature = "codec-flac")]
 pub use dotrs_audio_codec::{
@@ -88,6 +107,8 @@ pub use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32, write_flac_file_f32,
     write_flac_file_f64, write_flac_file_i16, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-ogg", feature = "fs"))]
+pub use dotrs_audio_codec::{demux_ogg_file, probe_ogg_file, write_ogg_file};
 #[cfg(all(feature = "codec-aiff", feature = "fs"))]
 pub use dotrs_audio_codec::{
     write_aiff_file_f32, write_aiff_file_f64, write_aiff_file_i16, write_aiff_file_i32,
