@@ -170,6 +170,41 @@ pub fn read_u64_le(reader: &mut dyn CodecRead) -> CodecResult<u64> {
     Ok(u64::from_le_bytes(b))
 }
 
+/// リーダーから 16-bit BE 整数を読み取ります。
+pub fn read_u16_be(reader: &mut dyn CodecRead) -> CodecResult<u16> {
+    let mut b = [0u8; 2];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(u16::from_be_bytes(b))
+}
+
+/// リーダーから 16-bit 符号付き BE 整数を読み取ります。
+pub fn read_i16_be(reader: &mut dyn CodecRead) -> CodecResult<i16> {
+    let mut b = [0u8; 2];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(i16::from_be_bytes(b))
+}
+
+/// リーダーから 32-bit BE 整数を読み取ります。
+pub fn read_u32_be(reader: &mut dyn CodecRead) -> CodecResult<u32> {
+    let mut b = [0u8; 4];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(u32::from_be_bytes(b))
+}
+
+/// リーダーから 32-bit 符号付き BE 整数を読み取ります。
+pub fn read_i32_be(reader: &mut dyn CodecRead) -> CodecResult<i32> {
+    let mut b = [0u8; 4];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(i32::from_be_bytes(b))
+}
+
+/// リーダーから 64-bit BE 整数を読み取ります。
+pub fn read_u64_be(reader: &mut dyn CodecRead) -> CodecResult<u64> {
+    let mut b = [0u8; 8];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(u64::from_be_bytes(b))
+}
+
 /// リーダーから固定長 4 バイトを読み取ります。
 pub fn read_fourcc(reader: &mut dyn CodecRead) -> CodecResult<[u8; 4]> {
     let mut b = [0u8; 4];

@@ -42,6 +42,23 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
 - **ITU-T Recommendation G.711**: Logarithmic 8-bit PCM companding laws
   (A-law with even-bit inversion `0x55`, and mu-law with bias `0x84` and
   clipping limit `32635`).
+- **EA IFF-85 & Apple AIFF v1.3 / AIFF-C Public Format Specifications**:
+  Big-endian `FORM` (`AIFF` / `AIFC`) container layout, 2-byte even chunk
+  alignment padding, `FVER` (`AIFCVersion1` / `0xA2805140`), `COMM` (including
+  Pascal string `compressionName`), `SSND` (`offset` / `blockSize`), 80-bit
+  IEEE 754 / Apple SANE extended floating-point sample rate encoding
+  (explicit integer bit, bias `16383`), uncompressed and IEEE float sample
+  types (`NONE`, `twos`, `sowt`, `raw `, `fl32`/`FL32`, `fl64`/`FL64`), G.711
+  types (`ulaw`/`ULAW`, `alaw`/`ALAW`), and Apple QuickTime `ima4` 34-byte /
+  64-sample packet ADPCM framing (big-endian 16-bit header with 9-bit signed
+  predictor and 7-bit step index, low-nibble-first data).
+- **Sun Microsystems / NeXT Audio File Format (`.au` / `.snd`) Public
+  Specification**: 24-byte big-endian header (`magic = 0x2E736E64`,
+  `data_offset`, `data_size` including `0xFFFFFFFF` unknown-size marker,
+  `encoding`, `sample_rate`, `channels`), NUL-padded annotation region, and
+  standard encodings `1` (mu-law), `2` (signed 8-bit LPCM), `3` (16-bit BE
+  LPCM), `4` (24-bit BE LPCM), `5` (32-bit BE LPCM), `6` (32-bit BE IEEE
+  float), `7` (64-bit BE IEEE float), and `27` (A-law).
 - **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
   Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`
   (including `EnumAudioEndpoints`), `IMMDeviceCollection`, `IPropertyStore`

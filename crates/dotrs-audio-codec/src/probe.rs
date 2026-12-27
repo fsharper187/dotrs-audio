@@ -118,6 +118,32 @@ pub fn open_decoder<'a>(
     let slice = prefix.get(..len).unwrap_or(&[]);
     let fmt = probe_container(slice);
     match fmt {
+        #[cfg(feature = "aiff")]
+        ContainerFormat::Aiff | ContainerFormat::Aifc => {
+            let dec = crate::aiff::AiffDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "aiff"))]
+        ContainerFormat::Aiff | ContainerFormat::Aifc => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "AIFF / AIFF-C 機能（aiff feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "au")]
+        ContainerFormat::Au => {
+            let dec = crate::au::AuDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "au"))]
+        ContainerFormat::Au => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "AU / SND 機能（au feature）が無効です",
+            ))
+        }
         #[cfg(feature = "wav")]
         ContainerFormat::Wav | ContainerFormat::Rf64 | ContainerFormat::Wave64 => {
             let dec = crate::wav::WavDecoder::open(reader, quota)?;
@@ -155,6 +181,32 @@ pub fn probe_stream(
     let slice = prefix.get(..len).unwrap_or(&[]);
     let fmt = probe_container(slice);
     let result = match fmt {
+        #[cfg(feature = "aiff")]
+        ContainerFormat::Aiff | ContainerFormat::Aifc => {
+            let parsed = crate::aiff::container::parse_aiff_container(reader, quota)?;
+            Ok(parsed.info)
+        }
+        #[cfg(not(feature = "aiff"))]
+        ContainerFormat::Aiff | ContainerFormat::Aifc => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "AIFF / AIFF-C 機能（aiff feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "au")]
+        ContainerFormat::Au => {
+            let parsed = crate::au::header::parse_au_header(reader, quota)?;
+            Ok(parsed.info)
+        }
+        #[cfg(not(feature = "au"))]
+        ContainerFormat::Au => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "AU / SND 機能（au feature）が無効です",
+            ))
+        }
         #[cfg(feature = "wav")]
         ContainerFormat::Wav | ContainerFormat::Rf64 | ContainerFormat::Wave64 => {
             let parsed = crate::wav::container::parse_wav_container(reader, quota)?;

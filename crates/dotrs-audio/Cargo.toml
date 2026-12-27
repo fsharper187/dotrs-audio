@@ -1,13 +1,15 @@
 [package]
 name = "dotrs-audio"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license-file = "../../LICENSE"
 
 [features]
-default = ["fs", "all-codecs", "codec-wav"]
-all-codecs = ["codec-wav", "dotrs-audio-codec/all-codecs"]
+default = ["fs", "all-codecs", "codec-aiff", "codec-au", "codec-wav"]
+all-codecs = ["codec-aiff", "codec-au", "codec-wav", "dotrs-audio-codec/all-codecs"]
 codec = ["dep:dotrs-audio-codec"]
+codec-aiff = ["codec", "dotrs-audio-codec/aiff"]
+codec-au = ["codec", "dotrs-audio-codec/au"]
 codec-wav = ["codec", "dotrs-audio-codec/wav"]
 fs = ["dotrs/fs", "dotrs-audio-core/fs", "dotrs-audio-codec?/fs"]
 

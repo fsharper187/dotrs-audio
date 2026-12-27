@@ -218,7 +218,7 @@ impl<'a> WavDecoder<'a> {
             WaveSampleEncoding::G711MuLaw => i16_to_f32(mulaw_decode_i16(
                 self.raw_block_buf.get(ch).copied().unwrap_or(0xFF),
             )),
-            WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => 0.0,
+            _ => 0.0,
         }
     }
 
@@ -311,7 +311,7 @@ impl<'a> WavDecoder<'a> {
             WaveSampleEncoding::G711MuLaw => i16_to_f64(mulaw_decode_i16(
                 self.raw_block_buf.get(ch).copied().unwrap_or(0xFF),
             )),
-            WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => 0.0,
+            _ => 0.0,
         }
     }
 
@@ -374,7 +374,7 @@ impl<'a> WavDecoder<'a> {
             WaveSampleEncoding::G711MuLaw => i16_to_i32(mulaw_decode_i16(
                 self.raw_block_buf.get(ch).copied().unwrap_or(0xFF),
             )),
-            WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => 0,
+            _ => 0,
         }
     }
 

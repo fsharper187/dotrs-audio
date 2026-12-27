@@ -3,7 +3,27 @@
 
 extern crate alloc;
 
+#[cfg(feature = "aiff")]
+pub use aiff::{
+    AIFC_VERSION_1, AiffDecoder, AiffEncodeOptions, AiffEncoder, IMA4_PACKET_BYTES_PER_CHANNEL,
+    IMA4_SAMPLES_PER_PACKET, decode_ieee80_f64, decode_ieee80_sample_rate, encode_aiff_bytes_f32,
+    encode_aiff_bytes_f64, encode_aiff_bytes_i16, encode_aiff_bytes_i32, encode_ieee80_f64,
+    encode_ieee80_u32,
+};
+#[cfg(all(feature = "aiff", feature = "fs"))]
+pub use aiff::{
+    write_aiff_file_f32, write_aiff_file_f64, write_aiff_file_i16, write_aiff_file_i32,
+};
+#[cfg(feature = "au")]
+pub use au::{
+    AU_HEADER_MIN_BYTES, AU_MAGIC, AU_UNKNOWN_SIZE, AuDecoder, AuEncodeOptions, AuEncoder,
+    encode_au_bytes_f32, encode_au_bytes_f64, encode_au_bytes_i16, encode_au_bytes_i32,
+};
+#[cfg(all(feature = "au", feature = "fs"))]
+pub use au::{write_au_file_f32, write_au_file_f64, write_au_file_i16, write_au_file_i32};
 pub use error::{CodecError, CodecErrorKind, CodecResult};
+#[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
+pub use g711::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
 pub use io::{
     CodecRead, CodecReadSeek, CodecSeek, CodecWrite, CodecWriteSeek, SliceReader, VecWriter,
 };
@@ -21,23 +41,34 @@ pub use traits::{
     AudioDecoder, AudioEncoder, decode_all_f32, decode_all_f64, decode_all_i16, decode_all_i32,
 };
 pub use types::{
-    AudioStreamInfo, ContainerFormat, WavContainerMode, WavEncodeOptions, WaveSampleEncoding,
+    AiffContainerMode, AiffSampleEncoding, AuSampleEncoding, AudioStreamInfo, ContainerFormat,
+    WavContainerMode, WavEncodeOptions, WaveSampleEncoding,
 };
 #[cfg(feature = "wav")]
 pub use wav::{
     DEFAULT_IMA_ADPCM_SAMPLES_PER_BLOCK, DEFAULT_MS_ADPCM_COEFFS,
-    DEFAULT_MS_ADPCM_SAMPLES_PER_BLOCK, WavDecoder, WavEncoder, alaw_decode_i16, alaw_encode_i16,
-    encode_wav_bytes_f32, encode_wav_bytes_f64, encode_wav_bytes_i16, encode_wav_bytes_i32,
-    mulaw_decode_i16, mulaw_encode_i16,
+    DEFAULT_MS_ADPCM_SAMPLES_PER_BLOCK, WavDecoder, WavEncoder, encode_wav_bytes_f32,
+    encode_wav_bytes_f64, encode_wav_bytes_i16, encode_wav_bytes_i32,
 };
 #[cfg(all(feature = "wav", feature = "fs"))]
 pub use wav::{write_wav_file_f32, write_wav_file_f64, write_wav_file_i16, write_wav_file_i32};
 
+#[cfg(feature = "aiff")]
+pub mod aiff;
+#[cfg(feature = "au")]
+pub mod au;
 pub mod error;
+#[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
+pub mod g711;
 pub mod io;
+#[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
+pub mod pcm;
 pub mod probe;
 pub mod quota;
 pub mod traits;
 pub mod types;
 #[cfg(feature = "wav")]
 pub mod wav;
+
+#[cfg(any(feature = "aiff", feature = "wav"))]
+mod ima_core;

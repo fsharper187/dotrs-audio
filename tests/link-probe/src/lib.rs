@@ -343,6 +343,49 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             cstream.close();
         }
     }
+    let aiff_probe_opts = dotrs_audio::codec::AiffEncodeOptions::new(
+        44_100,
+        1,
+        dotrs_audio::codec::AiffSampleEncoding::Ima4Adpcm,
+    );
+    if let Ok(aiff_encoded) =
+        dotrs_audio::codec::encode_aiff_bytes_with_options(&codec_wave, &aiff_probe_opts)
+    {
+        let cq = dotrs_audio::codec::CodecQuota::new();
+        let _ = black_box(dotrs_audio::codec::probe_bytes(&aiff_encoded, &cq));
+        if let Ok(mut dec) = dotrs_audio::codec::open_decoder_from_bytes(&aiff_encoded, &cq)
+            && let Ok(mut cstream) = AudioOutputStream::create(&opts)
+        {
+            let _ = black_box(dotrs_audio::codec::pump_decoder_to_stream(
+                dec.as_mut(),
+                &mut cstream,
+                4,
+            ));
+            cstream.close();
+        }
+    }
+    let au_probe_opts = dotrs_audio::codec::AuEncodeOptions::new(
+        44_100,
+        1,
+        dotrs_audio::codec::AuSampleEncoding::G711MuLaw,
+    )
+    .with_annotation("probe");
+    if let Ok(au_encoded) =
+        dotrs_audio::codec::encode_au_bytes_with_options(&codec_wave, &au_probe_opts)
+    {
+        let cq = dotrs_audio::codec::CodecQuota::new();
+        let _ = black_box(dotrs_audio::codec::probe_bytes(&au_encoded, &cq));
+        if let Ok(mut dec) = dotrs_audio::codec::open_decoder_from_bytes(&au_encoded, &cq)
+            && let Ok(mut cstream) = AudioOutputStream::create(&opts)
+        {
+            let _ = black_box(dotrs_audio::codec::pump_decoder_to_stream(
+                dec.as_mut(),
+                &mut cstream,
+                4,
+            ));
+            cstream.close();
+        }
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

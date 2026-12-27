@@ -1,8 +1,20 @@
-# dotrs-audio (v0.1.0)
+# dotrs-audio (v0.1.1)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.0：Phase C 第 1 弾）
+## 主な特徴（v0.1.1：Phase C 第 2 弾）
+
+- **AIFF / AIFF-C 双方向ストリーミングデコード・エンコード（`aiff` / `codec-aiff`）**
+  - **80-bit IEEE 754（Apple SANE 10 バイト Big-Endian）サンプルレート変換**：純粋整数ビット演算のみ（x87 FPU 非依存・全環境 0 ULP 完全一致）で双方向変換・端数丸め・異常値拒否に対応。
+  - **コンテナ構造**：EA IFF-85 `FORM`（`AIFF` / `AIFC`）、`FVER`（`AIFCVersion1`）、`COMM`（Pascal 文字列）、`SSND`（`offset` > 0・先行配置・空ストリーム省略対応）、2 バイト偶数境界パディング、`CodecQuota` チャンク数・メタデータ上限防御。
+  - **対応符号化**：標準 `AIFF`（符号付き BE LPCM `8 / 16 / 24 / 32-bit`）、`AIFF-C`（`NONE` / `twos`、`sowt` LE、`raw ` 符号なし 8-bit、`fl32`/`FL32`、`fl64`/`FL64`、`ulaw`/`ULAW`、`alaw`/`ALAW`、QuickTime `ima4` 34B/64 サンプルパケット・フレーム精度シーク・実フレーム数／パケット数互換解釈）。
+- **AU / SND（`.au` / `.snd`）双方向ストリーミングデコード・エンコード（`au` / `codec-au`）**
+  - **24 バイト Big-Endian ヘッダ ＆ アノテーション**：`data_offset < 24` 拒否、8 バイト境界 NUL パディング付きアノテーション保持、`AU_UNKNOWN_SIZE`（`0xFFFF_FFFF`）ストリーム終端までの安全復号・シーク。
+  - **標準 8 符号化完全双方向対応**：`1`（μ-law）、`2`（signed `i8`）、`3`（`i16` BE）、`4`（24-bit BE）、`5`（`i32` BE）、`6`（`f32` BE）、`7`（`f64` BE）、`27`（A-law）、全形式で O(1) サンプルフレーム精度シーク。
+- **共通プリミティブ昇格・Feature 独立性**
+  - ITU-T G.711（`g711.rs`）・PCM 変換（`pcm.rs`）・IMA ADPCM ステップ演算（`ima_core.rs`）をクレート直下で共有化し、`wav` / `aiff` / `au` の各 Feature を個別有効化した場合でも `-D warnings` 警告ゼロでビルド可能。
+
+## 継承機能（v0.1.0：Phase C 第 1 弾）
 
 - **Stage 1 独立コーデック基盤クレート `dotrs-audio-codec`（PAL / Core / Synth 完全非依存）**
   - `#![no_std]`・`#![forbid(unsafe_code)]`・OS 条件分岐ゼロ・crates.io 依存ゼロ・Stage 1 並列ビルド維持。
@@ -355,6 +367,32 @@ pub fn roundtrip_auto_rf64(samples: &[f32]) -> Result<alloc::vec::Vec<f32>, dotr
     let (_info, decoded) =
         decode_bytes_to_f32(&encoded, &quota).map_err(dotrs_audio::codec::map_codec_error)?;
     Ok(decoded)
+}
+```
+
+### AIFF / AIFF-C・AU / SND 双方向変換例（v0.1.1）
+
+```rust
+use dotrs_audio::codec::{
+    AiffEncodeOptions, AiffSampleEncoding, AuEncodeOptions, AuSampleEncoding, CodecQuota,
+    decode_bytes_to_f32, encode_aiff_bytes_f32, encode_au_bytes_f32,
+};
+
+pub fn roundtrip_aiff_and_au(samples: &[f32]) -> Result<(usize, usize), dotrs_audio::AudioError> {
+    let quota = CodecQuota::new();
+    let aiff_opts = AiffEncodeOptions::new(48_000, 2, AiffSampleEncoding::Ima4Adpcm);
+    let aiff_bytes = encode_aiff_bytes_f32(samples, &aiff_opts)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    let (_, aiff_dec) = decode_bytes_to_f32(&aiff_bytes, &quota)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+
+    let au_opts = AuEncodeOptions::new(16_000, 1, AuSampleEncoding::G711MuLaw)
+        .with_annotation("dotrs-audio demo");
+    let au_bytes = encode_au_bytes_f32(samples, &au_opts)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    let (_, au_dec) = decode_bytes_to_f32(&au_bytes, &quota)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    Ok((aiff_dec.len(), au_dec.len()))
 }
 ```
 

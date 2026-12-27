@@ -32,6 +32,9 @@ fn build_validated_info(options: &WavEncodeOptions) -> CodecResult<AudioStreamIn
     quota.validate_channels(channels)?;
 
     let encoding = options.encoding();
+    if !encoding.is_wav_supported() {
+        return Err(CodecError::from_kind(CodecErrorKind::UnsupportedEncoding));
+    }
     let bits_per_sample = encoding.bits_per_sample();
     let valid_bits = options.valid_bits_per_sample().unwrap_or(bits_per_sample);
     if valid_bits == 0 || valid_bits > bits_per_sample {
@@ -366,7 +369,7 @@ impl AudioEncoder for WavEncoder<'_> {
                 }
                 WaveSampleEncoding::G711ALaw => buf.push(alaw_encode_i16(f32_to_i16(s))),
                 WaveSampleEncoding::G711MuLaw => buf.push(mulaw_encode_i16(f32_to_i16(s))),
-                WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => {}
+                _ => {}
             }
             if buf.len() >= 4_096 {
                 self.writer.write_all_bytes(&buf)?;
@@ -429,7 +432,7 @@ impl AudioEncoder for WavEncoder<'_> {
                 }
                 WaveSampleEncoding::G711ALaw => buf.push(alaw_encode_i16(s)),
                 WaveSampleEncoding::G711MuLaw => buf.push(mulaw_encode_i16(s)),
-                WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => {}
+                _ => {}
             }
             if buf.len() >= 4_096 {
                 self.writer.write_all_bytes(&buf)?;
@@ -493,7 +496,7 @@ impl AudioEncoder for WavEncoder<'_> {
                 }
                 WaveSampleEncoding::G711ALaw => buf.push(alaw_encode_i16(i32_to_i16(s))),
                 WaveSampleEncoding::G711MuLaw => buf.push(mulaw_encode_i16(i32_to_i16(s))),
-                WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => {}
+                _ => {}
             }
             if buf.len() >= 4_096 {
                 self.writer.write_all_bytes(&buf)?;
@@ -551,7 +554,7 @@ impl AudioEncoder for WavEncoder<'_> {
                 }
                 WaveSampleEncoding::G711ALaw => buf.push(alaw_encode_i16(f64_to_i16(s))),
                 WaveSampleEncoding::G711MuLaw => buf.push(mulaw_encode_i16(f64_to_i16(s))),
-                WaveSampleEncoding::ImaAdpcm | WaveSampleEncoding::MsAdpcm => {}
+                _ => {}
             }
             if buf.len() >= 4_096 {
                 self.writer.write_all_bytes(&buf)?;

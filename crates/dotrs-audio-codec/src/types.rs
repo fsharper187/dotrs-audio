@@ -21,9 +21,14 @@ pub enum ContainerFormat {
 }
 
 impl ContainerFormat {
-    /// このコンテナが現在のビルドでデコード・エンコード対象であるかを返します。
+    /// このコンテナが WAV 系（WAV / RF64 / Wave64）であるかを返します。
     pub const fn is_wave_family(self) -> bool {
         matches!(self, Self::Wav | Self::Rf64 | Self::Wave64)
+    }
+
+    /// このコンテナが AIFF 系（AIFF / AIFF-C）であるかを返します。
+    pub const fn is_aiff_family(self) -> bool {
+        matches!(self, Self::Aiff | Self::Aifc)
     }
 
     /// 形式名を返します。
@@ -48,23 +53,47 @@ impl ContainerFormat {
     }
 }
 
-/// WAV / RF64 / Wave64 で対応する全 10 サンプル符号化形式です。
+/// ストリームで扱うサンプル符号化形式です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WaveSampleEncoding {
     G711ALaw,
     G711MuLaw,
+    IeeeFloat32Be,
     IeeeFloat32Le,
+    IeeeFloat64Be,
     IeeeFloat64Le,
+    Ima4Adpcm,
     ImaAdpcm,
+    LpcmI8,
+    LpcmI16Be,
     LpcmI16Le,
+    LpcmI24Be,
     LpcmI24Le,
+    LpcmI32Be,
     LpcmI32Le,
     LpcmU8,
     MsAdpcm,
 }
 
 impl WaveSampleEncoding {
-    /// WAVE `wFormatTag` 値を返します。
+    /// WAV / RF64 / Wave64 コンテナでサポートされる符号化形式かどうかを返します。
+    pub const fn is_wav_supported(self) -> bool {
+        matches!(
+            self,
+            Self::LpcmU8
+                | Self::LpcmI16Le
+                | Self::LpcmI24Le
+                | Self::LpcmI32Le
+                | Self::IeeeFloat32Le
+                | Self::IeeeFloat64Le
+                | Self::G711ALaw
+                | Self::G711MuLaw
+                | Self::ImaAdpcm
+                | Self::MsAdpcm
+        )
+    }
+
+    /// WAVE `wFormatTag` 値を返します（非 WAV 固有形式は `0`）。
     pub const fn format_tag(self) -> u16 {
         match self {
             Self::LpcmU8 | Self::LpcmI16Le | Self::LpcmI24Le | Self::LpcmI32Le => 0x0001,
@@ -73,18 +102,25 @@ impl WaveSampleEncoding {
             Self::G711ALaw => 0x0006,
             Self::G711MuLaw => 0x0007,
             Self::ImaAdpcm => 0x0011,
+            Self::LpcmI8
+            | Self::LpcmI16Be
+            | Self::LpcmI24Be
+            | Self::LpcmI32Be
+            | Self::IeeeFloat32Be
+            | Self::IeeeFloat64Be
+            | Self::Ima4Adpcm => 0,
         }
     }
 
     /// 既定の 1 サンプルあたりビット深度を返します。
     pub const fn bits_per_sample(self) -> u16 {
         match self {
-            Self::LpcmU8 | Self::G711ALaw | Self::G711MuLaw => 8,
-            Self::LpcmI16Le => 16,
-            Self::LpcmI24Le => 24,
-            Self::LpcmI32Le | Self::IeeeFloat32Le => 32,
-            Self::IeeeFloat64Le => 64,
-            Self::ImaAdpcm | Self::MsAdpcm => 4,
+            Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => 8,
+            Self::LpcmI16Le | Self::LpcmI16Be => 16,
+            Self::LpcmI24Le | Self::LpcmI24Be => 24,
+            Self::LpcmI32Le | Self::LpcmI32Be | Self::IeeeFloat32Le | Self::IeeeFloat32Be => 32,
+            Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
+            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => 4,
         }
     }
 
@@ -92,13 +128,20 @@ impl WaveSampleEncoding {
     pub const fn is_lpcm(self) -> bool {
         matches!(
             self,
-            Self::LpcmU8 | Self::LpcmI16Le | Self::LpcmI24Le | Self::LpcmI32Le
+            Self::LpcmU8
+                | Self::LpcmI8
+                | Self::LpcmI16Le
+                | Self::LpcmI16Be
+                | Self::LpcmI24Le
+                | Self::LpcmI24Be
+                | Self::LpcmI32Le
+                | Self::LpcmI32Be
         )
     }
 
     /// ブロック圧縮 ADPCM 形式かどうかを返します。
     pub const fn is_adpcm(self) -> bool {
-        matches!(self, Self::ImaAdpcm | Self::MsAdpcm)
+        matches!(self, Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm)
     }
 
     /// 標準で `fact` チャンクを付与すべき形式かを返します。
@@ -109,12 +152,223 @@ impl WaveSampleEncoding {
     /// 非 ADPCM 形式の 1 サンプルあたりバイト数を返します（ADPCM は `None`）。
     pub const fn fixed_bytes_per_sample(self) -> Option<usize> {
         match self {
-            Self::LpcmU8 | Self::G711ALaw | Self::G711MuLaw => Some(1),
-            Self::LpcmI16Le => Some(2),
-            Self::LpcmI24Le => Some(3),
-            Self::LpcmI32Le | Self::IeeeFloat32Le => Some(4),
-            Self::IeeeFloat64Le => Some(8),
-            Self::ImaAdpcm | Self::MsAdpcm => None,
+            Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => Some(1),
+            Self::LpcmI16Le | Self::LpcmI16Be => Some(2),
+            Self::LpcmI24Le | Self::LpcmI24Be => Some(3),
+            Self::LpcmI32Le | Self::LpcmI32Be | Self::IeeeFloat32Le | Self::IeeeFloat32Be => {
+                Some(4)
+            }
+            Self::IeeeFloat64Le | Self::IeeeFloat64Be => Some(8),
+            Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => None,
+        }
+    }
+}
+
+/// AIFF / AIFF-C エンコーダの出力コンテナモードです。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AiffContainerMode {
+    /// 圧縮タイプ付きの `AIFC`（`FVER` チャンク付き）で出力します。
+    Aifc,
+    /// 標準非圧縮 `AIFF` で出力します（非圧縮 BE LPCM 以外は `Err`）。
+    Aiff,
+    /// 非圧縮 BE LPCM は `AIFF`、それ以外は自動的に `AIFC` で出力します。
+    Auto,
+}
+
+/// AIFF / AIFF-C で対応する全サンプル符号化形式です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AiffSampleEncoding {
+    G711ALaw,
+    G711MuLaw,
+    IeeeFloat32Be,
+    IeeeFloat64Be,
+    Ima4Adpcm,
+    LpcmI8,
+    LpcmI16Be,
+    LpcmI16Le,
+    LpcmI24Be,
+    LpcmI24Le,
+    LpcmI32Be,
+    LpcmI32Le,
+    LpcmU8,
+}
+
+impl AiffSampleEncoding {
+    /// 共通 `WaveSampleEncoding` へ変換します。
+    pub const fn to_wave_encoding(self) -> WaveSampleEncoding {
+        match self {
+            Self::G711ALaw => WaveSampleEncoding::G711ALaw,
+            Self::G711MuLaw => WaveSampleEncoding::G711MuLaw,
+            Self::IeeeFloat32Be => WaveSampleEncoding::IeeeFloat32Be,
+            Self::IeeeFloat64Be => WaveSampleEncoding::IeeeFloat64Be,
+            Self::Ima4Adpcm => WaveSampleEncoding::Ima4Adpcm,
+            Self::LpcmI8 => WaveSampleEncoding::LpcmI8,
+            Self::LpcmI16Be => WaveSampleEncoding::LpcmI16Be,
+            Self::LpcmI16Le => WaveSampleEncoding::LpcmI16Le,
+            Self::LpcmI24Be => WaveSampleEncoding::LpcmI24Be,
+            Self::LpcmI24Le => WaveSampleEncoding::LpcmI24Le,
+            Self::LpcmI32Be => WaveSampleEncoding::LpcmI32Be,
+            Self::LpcmI32Le => WaveSampleEncoding::LpcmI32Le,
+            Self::LpcmU8 => WaveSampleEncoding::LpcmU8,
+        }
+    }
+
+    /// 共通 `WaveSampleEncoding` から AIFF 対応形式へ変換します。
+    pub const fn from_wave_encoding(enc: WaveSampleEncoding) -> Option<Self> {
+        match enc {
+            WaveSampleEncoding::G711ALaw => Some(Self::G711ALaw),
+            WaveSampleEncoding::G711MuLaw => Some(Self::G711MuLaw),
+            WaveSampleEncoding::IeeeFloat32Be => Some(Self::IeeeFloat32Be),
+            WaveSampleEncoding::IeeeFloat64Be => Some(Self::IeeeFloat64Be),
+            WaveSampleEncoding::Ima4Adpcm => Some(Self::Ima4Adpcm),
+            WaveSampleEncoding::LpcmI8 => Some(Self::LpcmI8),
+            WaveSampleEncoding::LpcmI16Be => Some(Self::LpcmI16Be),
+            WaveSampleEncoding::LpcmI16Le => Some(Self::LpcmI16Le),
+            WaveSampleEncoding::LpcmI24Be => Some(Self::LpcmI24Be),
+            WaveSampleEncoding::LpcmI24Le => Some(Self::LpcmI24Le),
+            WaveSampleEncoding::LpcmI32Be => Some(Self::LpcmI32Be),
+            WaveSampleEncoding::LpcmI32Le => Some(Self::LpcmI32Le),
+            WaveSampleEncoding::LpcmU8 => Some(Self::LpcmU8),
+            WaveSampleEncoding::IeeeFloat32Le
+            | WaveSampleEncoding::IeeeFloat64Le
+            | WaveSampleEncoding::ImaAdpcm
+            | WaveSampleEncoding::MsAdpcm => None,
+        }
+    }
+
+    /// 標準 `AIFF` コンテナにそのまま格納できる非圧縮 BE LPCM かどうかを返します。
+    pub const fn is_uncompressed_be_lpcm(self) -> bool {
+        matches!(
+            self,
+            Self::LpcmI8 | Self::LpcmI16Be | Self::LpcmI24Be | Self::LpcmI32Be
+        )
+    }
+
+    /// `AIFC` 書き出し時の既定 FourCC 圧縮識別子を返します。
+    pub const fn default_aifc_fourcc(self) -> [u8; 4] {
+        match self {
+            Self::LpcmI8 | Self::LpcmI16Be | Self::LpcmI24Be | Self::LpcmI32Be => *b"NONE",
+            Self::LpcmI16Le | Self::LpcmI24Le | Self::LpcmI32Le => *b"sowt",
+            Self::LpcmU8 => *b"raw ",
+            Self::IeeeFloat32Be => *b"fl32",
+            Self::IeeeFloat64Be => *b"fl64",
+            Self::G711MuLaw => *b"ulaw",
+            Self::G711ALaw => *b"alaw",
+            Self::Ima4Adpcm => *b"ima4",
+        }
+    }
+
+    /// `COMM.sampleSize` に書き出すビット深度を返します。
+    pub const fn comm_sample_size(self) -> i16 {
+        match self {
+            Self::LpcmI8 | Self::LpcmU8 | Self::G711ALaw | Self::G711MuLaw => 8,
+            Self::LpcmI16Be | Self::LpcmI16Le | Self::Ima4Adpcm => 16,
+            Self::LpcmI24Be | Self::LpcmI24Le => 24,
+            Self::LpcmI32Be | Self::LpcmI32Le | Self::IeeeFloat32Be => 32,
+            Self::IeeeFloat64Be => 64,
+        }
+    }
+
+    /// `AIFC` の `COMM.compressionName` 既定 Pascal 文字列本文を返します。
+    pub const fn default_compression_name(self) -> &'static [u8] {
+        match self {
+            Self::LpcmI8 | Self::LpcmI16Be | Self::LpcmI24Be | Self::LpcmI32Be => b"not compressed",
+            Self::LpcmI16Le | Self::LpcmI24Le | Self::LpcmI32Le => b"Signed LE PCM",
+            Self::LpcmU8 => b"Unsigned 8-bit PCM",
+            Self::IeeeFloat32Be => b"32-bit floating point",
+            Self::IeeeFloat64Be => b"64-bit floating point",
+            Self::G711MuLaw => b"mu-Law 2:1",
+            Self::G711ALaw => b"A-Law 2:1",
+            Self::Ima4Adpcm => b"IMA 4:1",
+        }
+    }
+}
+
+/// Sun Microsystems / NeXT `.au` / `.snd` で対応する標準 8 符号化形式です。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuSampleEncoding {
+    G711ALaw,
+    G711MuLaw,
+    IeeeFloat32Be,
+    IeeeFloat64Be,
+    LpcmI8,
+    LpcmI16Be,
+    LpcmI24Be,
+    LpcmI32Be,
+}
+
+impl AuSampleEncoding {
+    /// AU ヘッダの `encoding` コード値を返します。
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::G711MuLaw => 1,
+            Self::LpcmI8 => 2,
+            Self::LpcmI16Be => 3,
+            Self::LpcmI24Be => 4,
+            Self::LpcmI32Be => 5,
+            Self::IeeeFloat32Be => 6,
+            Self::IeeeFloat64Be => 7,
+            Self::G711ALaw => 27,
+        }
+    }
+
+    /// AU ヘッダの `encoding` コード値から列挙値へ変換します。
+    pub const fn from_code(code: u32) -> Option<Self> {
+        match code {
+            1 => Some(Self::G711MuLaw),
+            2 => Some(Self::LpcmI8),
+            3 => Some(Self::LpcmI16Be),
+            4 => Some(Self::LpcmI24Be),
+            5 => Some(Self::LpcmI32Be),
+            6 => Some(Self::IeeeFloat32Be),
+            7 => Some(Self::IeeeFloat64Be),
+            27 => Some(Self::G711ALaw),
+            _ => None,
+        }
+    }
+
+    /// 1 サンプルあたりのバイト数を返します。
+    pub const fn bytes_per_sample(self) -> u32 {
+        match self {
+            Self::G711MuLaw | Self::G711ALaw | Self::LpcmI8 => 1,
+            Self::LpcmI16Be => 2,
+            Self::LpcmI24Be => 3,
+            Self::LpcmI32Be | Self::IeeeFloat32Be => 4,
+            Self::IeeeFloat64Be => 8,
+        }
+    }
+
+    /// 1 サンプルあたりのビット深度を返します。
+    pub const fn bits_per_sample(self) -> u16 {
+        (self.bytes_per_sample() * 8) as u16
+    }
+
+    /// 共通 `WaveSampleEncoding` へ変換します。
+    pub const fn to_wave_encoding(self) -> WaveSampleEncoding {
+        match self {
+            Self::G711ALaw => WaveSampleEncoding::G711ALaw,
+            Self::G711MuLaw => WaveSampleEncoding::G711MuLaw,
+            Self::IeeeFloat32Be => WaveSampleEncoding::IeeeFloat32Be,
+            Self::IeeeFloat64Be => WaveSampleEncoding::IeeeFloat64Be,
+            Self::LpcmI8 => WaveSampleEncoding::LpcmI8,
+            Self::LpcmI16Be => WaveSampleEncoding::LpcmI16Be,
+            Self::LpcmI24Be => WaveSampleEncoding::LpcmI24Be,
+            Self::LpcmI32Be => WaveSampleEncoding::LpcmI32Be,
+        }
+    }
+
+    /// 共通 `WaveSampleEncoding` から AU 対応形式へ変換します。
+    pub const fn from_wave_encoding(enc: WaveSampleEncoding) -> Option<Self> {
+        match enc {
+            WaveSampleEncoding::G711ALaw => Some(Self::G711ALaw),
+            WaveSampleEncoding::G711MuLaw => Some(Self::G711MuLaw),
+            WaveSampleEncoding::IeeeFloat32Be => Some(Self::IeeeFloat32Be),
+            WaveSampleEncoding::IeeeFloat64Be => Some(Self::IeeeFloat64Be),
+            WaveSampleEncoding::LpcmI8 => Some(Self::LpcmI8),
+            WaveSampleEncoding::LpcmI16Be => Some(Self::LpcmI16Be),
+            WaveSampleEncoding::LpcmI24Be => Some(Self::LpcmI24Be),
+            WaveSampleEncoding::LpcmI32Be => Some(Self::LpcmI32Be),
+            _ => None,
         }
     }
 }

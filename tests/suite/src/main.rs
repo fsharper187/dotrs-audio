@@ -8,6 +8,8 @@ extern crate alloc;
 mod test_alsa;
 mod test_capture;
 mod test_capture_safety;
+mod test_codec_aiff;
+mod test_codec_au;
 mod test_codec_foundation;
 mod test_codec_rf64_w64;
 mod test_codec_wav_comp;
@@ -562,6 +564,48 @@ fn suite_main() -> i32 {
     run_case(
         "Wave64 実ファイル往復・TempDirectory 削除・ChiptuneSynth->Stream 統合",
         test_codec_rf64_w64::test_file_roundtrip_and_stage2_synth_pipeline,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AIFF IEEE 80-bit 黄金ベクタ・端数丸め・異常値拒否",
+        test_codec_aiff::test_ieee80_golden_vectors_rounding_and_rejections,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AIFF / AIFF-C 全符号化往復・ima4 互換・フレーム精度シーク",
+        test_codec_aiff::test_aiff_and_aifc_all_encodings_roundtrip_and_seek,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AIFF SSND 先行配置・パディング・ファイル往復・異常系防御",
+        test_codec_aiff::test_aiff_chunk_ordering_padding_file_io_and_malicious,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AIFF / AIFF-C 3 環境完全一致ダイジェスト検証",
+        test_codec_aiff::test_aiff_three_env_deterministic_digests,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AU / SND 全 8 符号化往復・アノテーション・ファイル・シーク検証",
+        test_codec_au::test_au_all_eight_encodings_annotation_file_and_seek,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AU / SND AU_UNKNOWN_SIZE・自動判別・仮想 4GiB・異常系防御",
+        test_codec_au::test_au_unknown_size_probe_and_malicious_headers,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AU / SND 3 環境完全一致ダイジェスト検証",
+        test_codec_au::test_au_three_env_deterministic_digests,
         &mut passed,
         &mut failed,
     );
