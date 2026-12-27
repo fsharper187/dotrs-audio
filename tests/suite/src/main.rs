@@ -6,6 +6,8 @@
 extern crate alloc;
 
 mod test_alsa;
+mod test_capture;
+mod test_capture_safety;
 mod test_mixer_core;
 mod test_mixer_stream;
 mod test_mml_sequencer;
@@ -353,6 +355,36 @@ fn suite_main() -> i32 {
     run_case(
         "AudioMixer BGM シーケンサ複合出力 3 環境 0 ULP ダイジェスト一致",
         test_sequencer_mixer::test_mixer_bgm_sequencer_zero_ulp_digest,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "2層 AudioCaptureOptions・クォータ・不正入力バリデーション",
+        test_capture::test_capture_options_and_validation,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "CaptureRingBuffer 1ch/2ch/4ch 統計・端数境界・50,000フレーム並行 SPSC",
+        test_capture::test_capture_ring_single_and_multithread,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "録音安全弁1: フォーマット自動吸収・チャンク分割不変・3環境 0 ULP 一致",
+        test_capture::test_capture_resampler_chunk_invariance_and_zero_ulp,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "録音安全弁2〜4: オーバーラン脱クリック・サニタイズ・不在退避・切断回収",
+        test_capture_safety::test_capture_overrun_sanitize_fallback_and_states,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "録音ストリーム -> WAV ファイル書き出し E2E 連携・一時領域削除",
+        test_capture_safety::test_capture_to_wav_e2e_tempdir,
         &mut passed,
         &mut failed,
     );

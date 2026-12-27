@@ -17,6 +17,7 @@ pub struct AudioQuota {
     max_events_per_track: usize,
     max_mml_loop_depth: usize,
     max_mml_loop_iterations: u32,
+    max_capture_memory_frames: usize,
 }
 
 impl Default for AudioQuota {
@@ -43,6 +44,7 @@ impl AudioQuota {
             max_events_per_track: 65_536,
             max_mml_loop_depth: 8,
             max_mml_loop_iterations: 256,
+            max_capture_memory_frames: 1_048_576,
         }
     }
 
@@ -133,6 +135,15 @@ impl AudioQuota {
         self
     }
 
+    /// 録音 Memory バックエンドの最大保持フレーム数を設定します。
+    pub const fn with_max_capture_memory_frames(
+        mut self,
+        max_capture_memory_frames: usize,
+    ) -> Self {
+        self.max_capture_memory_frames = max_capture_memory_frames;
+        self
+    }
+
     /// 最大サンプルレート（Hz）を返します。
     pub const fn max_sample_rate(&self) -> u32 {
         self.max_sample_rate
@@ -201,6 +212,11 @@ impl AudioQuota {
     /// 単一 MML リピート構文の最大反復回数を返します。
     pub const fn max_mml_loop_iterations(&self) -> u32 {
         self.max_mml_loop_iterations
+    }
+
+    /// 録音 Memory バックエンドの最大保持フレーム数を返します。
+    pub const fn max_capture_memory_frames(&self) -> usize {
+        self.max_capture_memory_frames
     }
 
     /// サンプルレートが妥当かつクォータ以内かを検証します。
@@ -388,6 +404,17 @@ impl AudioQuota {
             return Err(AudioError::new(
                 AudioErrorKind::SequencerLimitExceeded,
                 "MML リピート回数がクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// 録音 Memory バックエンドの保持フレーム数がクォータ以内かを検証します。
+    pub const fn validate_capture_memory_frames(&self, frames: usize) -> Result<(), AudioError> {
+        if frames > self.max_capture_memory_frames {
+            return Err(AudioError::new(
+                AudioErrorKind::QuotaExceeded,
+                "録音メモリ入力フレーム数がクォータ上限を超過しました",
             ));
         }
         Ok(())

@@ -10,12 +10,21 @@ pub use backend::{
     PalSink, PalSourceFactory, PalStreamFormat, PalTarget, is_alsa_output_implemented,
     is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
 };
+pub use capture::{
+    MemoryCaptureBackend, NullCaptureBackend, PalCaptureBackend, PalCaptureConfig, PalCaptureMode,
+    PalCaptureTarget,
+};
 
 pub mod backend;
+pub mod capture;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod linux_capture;
 #[cfg(windows)]
 pub mod windows;
+#[cfg(windows)]
+pub mod windows_capture;
 
 #[cfg(target_os = "linux")]
 mod linux_alsa_dl;

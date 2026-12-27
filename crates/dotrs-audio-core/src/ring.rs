@@ -3,8 +3,9 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use crate::error::{AudioError, AudioErrorKind};
-use crate::format::sample_i16_to_f32;
+use crate::format::{sample_f32_to_i16, sample_i16_to_f32};
 use crate::quota::AudioQuota;
+use crate::safety::sanitize_sample_f32;
 
 enum RingStorage {
     StereoPacked(Box<[AtomicU64]>),
@@ -160,6 +161,61 @@ impl PcmRingBuffer {
         offset
     }
 
+    /// インターリーブ `f32` フレームをサニタイズしてロックフリーで書き込みます。
+    pub(crate) fn write_frames_f32_sanitized(&self, interleaved: &[f32]) -> usize {
+        let ch = self.channels as usize;
+        if ch == 0 {
+            return 0;
+        }
+        let input_frames = interleaved.len() / ch;
+        let write = self.write_pos.load(Ordering::Relaxed);
+        let read = self.read_pos.load(Ordering::Acquire);
+        let used = write.wrapping_sub(read).min(self.capacity_frames);
+        let free = self.capacity_frames.saturating_sub(used);
+        let to_write = input_frames.min(free);
+        if to_write == 0 {
+            return 0;
+        }
+
+        let mut offset = 0usize;
+        match &self.storage {
+            RingStorage::StereoPacked(slots) => {
+                for frame in interleaved.chunks_exact(2).take(to_write) {
+                    let (Some(&left), Some(&right)) = (frame.first(), frame.get(1)) else {
+                        break;
+                    };
+                    let clean_l = sanitize_sample_f32(left);
+                    let clean_r = sanitize_sample_f32(right);
+                    let packed = (clean_l.to_bits() as u64) | ((clean_r.to_bits() as u64) << 32);
+                    let slot_idx = write.wrapping_add(offset) & self.mask;
+                    if let Some(slot) = slots.get(slot_idx) {
+                        slot.store(packed, Ordering::Relaxed);
+                        offset = offset.wrapping_add(1);
+                    } else {
+                        break;
+                    }
+                }
+            }
+            RingStorage::Flat(slots) => {
+                for frame in interleaved.chunks_exact(ch).take(to_write) {
+                    let frame_idx = write.wrapping_add(offset) & self.mask;
+                    let base = frame_idx.saturating_mul(ch);
+                    for (c, &sample) in frame.iter().enumerate() {
+                        let clean = sanitize_sample_f32(sample);
+                        if let Some(slot) = slots.get(base.saturating_add(c)) {
+                            slot.store(clean.to_bits(), Ordering::Relaxed);
+                        }
+                    }
+                    offset = offset.wrapping_add(1);
+                }
+            }
+        }
+
+        self.write_pos
+            .store(write.wrapping_add(offset), Ordering::Release);
+        offset
+    }
+
     /// インターリーブ `i16` フレームを `f32` へ変換してロックフリーで書き込みます。
     pub fn write_frames_i16(&self, interleaved: &[i16]) -> usize {
         let ch = self.channels as usize;
@@ -260,6 +316,62 @@ impl PcmRingBuffer {
                             .map(|s| s.load(Ordering::Relaxed))
                             .unwrap_or(0);
                         *dst = f32::from_bits(bits);
+                    }
+                    offset = offset.wrapping_add(1);
+                }
+            }
+        }
+
+        self.read_pos
+            .store(read.wrapping_add(offset), Ordering::Release);
+        offset
+    }
+
+    /// インターリーブ `i16` フレームを決定論変換しつつロックフリーで読み出します。
+    pub fn read_frames_i16(&self, out_interleaved: &mut [i16]) -> usize {
+        let ch = self.channels as usize;
+        if ch == 0 {
+            return 0;
+        }
+        let requested_frames = out_interleaved.len() / ch;
+        let read = self.read_pos.load(Ordering::Relaxed);
+        let write = self.write_pos.load(Ordering::Acquire);
+        let available = write.wrapping_sub(read).min(self.capacity_frames);
+        let to_read = requested_frames.min(available);
+        if to_read == 0 {
+            return 0;
+        }
+
+        let mut offset = 0usize;
+        match &self.storage {
+            RingStorage::StereoPacked(slots) => {
+                for frame in out_interleaved.chunks_exact_mut(2).take(to_read) {
+                    let slot_idx = read.wrapping_add(offset) & self.mask;
+                    let Some(slot) = slots.get(slot_idx) else {
+                        break;
+                    };
+                    let packed = slot.load(Ordering::Relaxed);
+                    let left = f32::from_bits(packed as u32);
+                    let right = f32::from_bits((packed >> 32) as u32);
+                    if let Some(dst) = frame.first_mut() {
+                        *dst = sample_f32_to_i16(left);
+                    }
+                    if let Some(dst) = frame.get_mut(1) {
+                        *dst = sample_f32_to_i16(right);
+                    }
+                    offset = offset.wrapping_add(1);
+                }
+            }
+            RingStorage::Flat(slots) => {
+                for frame in out_interleaved.chunks_exact_mut(ch).take(to_read) {
+                    let frame_idx = read.wrapping_add(offset) & self.mask;
+                    let base = frame_idx.saturating_mul(ch);
+                    for (c, dst) in frame.iter_mut().enumerate() {
+                        let bits = slots
+                            .get(base.saturating_add(c))
+                            .map(|s| s.load(Ordering::Relaxed))
+                            .unwrap_or(0);
+                        *dst = sample_f32_to_i16(f32::from_bits(bits));
                     }
                     offset = offset.wrapping_add(1);
                 }

@@ -1,8 +1,20 @@
-# dotrs-audio (v0.0.8)
+# dotrs-audio (v0.0.9)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.8）
+## 主な特徴（v0.0.9）
+
+- **低水準録音（Capture）ストリーム基盤（`dotrs_audio::capture` / `dotrs_audio_core::capture_*` / `dotrs_audio_pal::capture`）**
+  - **2 層 `AudioCaptureOptions`**：再生系と対称の OS 非依存オプション（`CaptureTarget::{Hardware, Memory, Null}`, `CaptureMode::{Microphone, Loopback}`, `CaptureOverflowPolicy::DropNewest`, `WindowsCaptureOptions`, `LinuxCaptureOptions`）により、アプリ側に OS 条件分岐を書かずに録音設定を記述可能。
+  - **録音用 Safe Lock-Free SPSC `CaptureRingBuffer`**：`#![forbid(unsafe_code)]`・Mutex ゼロ・2 の冪乗スロット・`Acquire`/`Release` 同期に加え、累計書き込み／読み出し／オーバーラン破棄フレーム数のアトミック統計と `f32` / `i16` 双方向読み書き（`PcmRingBuffer::read_frames_i16` 追加）を提供。
+  - **録音安全弁 4 点**：
+    1. 入力フォーマット自動吸収（チャンネルマッパ ＆ Push 型 Q32.32 固定小数点リサンプラ `CaptureResampler`、任意チャンク分割不変・3 環境 0 ULP 一致）。
+    2. オーバーラン保護・復帰境界脱クリック（`CaptureOverrunDeclicker`）。
+    3. 入力ゲイン倍率（`0.0..=16.0`）適用後の `NaN` / `±Inf` 無音化・`[-1.0, 1.0]` クランプ・`-0.0 -> +0.0` 正規化。
+    4. デバイス不在・切断時の非パニック安全遷移（`ReturnError` では既録音バッファの最後まで回収可能、`FallbackToNull` では `NullCaptureBackend` へ自動退避）。
+  - **`MemoryCaptureBackend` / `NullCaptureBackend`**：3 環境共通ヘッドレス E2E 検証用のメモリ波形注入・無音キャプチャバックエンド（`v0.0.9` の Windows / Linux 実機録音はスタブのため `BackendUnavailable`）。
+
+## 継承機能（v0.0.1〜v0.0.8）
 
 - **アセットレス BGM 用 MML パーサ・コンパイラ ＆ マルチトラック・シーケンサ（`dotrs_audio_synth::seq` / `dotrs_audio::sequencer`）**
   - `&[u8]` カーソル走査（範囲スライス・直接添字ゼロ、UTF-8 安全・行/列診断付き）・非再帰リピート展開（`[ ... : ... ]N`）による決定論的 MML コンパイラと、同一中間表現 `SongScore` を共有する `SongBuilder` / `TrackBuilder` API。
@@ -144,6 +156,42 @@ pub fn render_bgm_with_ducking() -> Result<[f32; 512], AudioError> {
     let mut out = [0.0f32; 512];
     let _ = mixer.render_interleaved(&mut out)?;
     Ok(out)
+}
+```
+
+### 低水準録音ストリーム（Memory バックエンド・自動リサンプル）例（v0.0.9）
+
+```rust
+use dotrs_audio::{
+    AudioCaptureOptions, AudioCaptureStream, AudioError, CaptureMode, CaptureTarget, DriveMode,
+    LinuxBackendPolicy, LinuxCaptureOptions, ShareMode, WindowsBackend, WindowsCaptureOptions,
+};
+
+pub fn capture_demo(device_stereo_48k: &[f32]) -> Result<alloc::vec::Vec<f32>, AudioError> {
+    let opts = AudioCaptureOptions::new()
+        .with_sample_rate(16_000)
+        .with_channels(1)
+        .with_target(CaptureTarget::Memory)
+        .with_capture_mode(CaptureMode::Loopback)
+        .with_drive_mode(DriveMode::EventAsync)
+        .with_simulated_device_format(48_000, 2)
+        .with_windows(
+            WindowsCaptureOptions::new()
+                .with_backend(WindowsBackend::Wasapi)
+                .with_share_mode(ShareMode::Shared),
+        )
+        .with_linux(
+            LinuxCaptureOptions::new()
+                .with_backend(LinuxBackendPolicy::PulseThenAlsa)
+                .with_drive_mode_override(DriveMode::Polling),
+        );
+
+    let mut stream = AudioCaptureStream::create(&opts)?;
+    let injected_frames = stream.inject_memory_device_frames_f32(device_stereo_48k)?;
+    let _processed = stream.pump_device_frames(injected_frames)?;
+    let mut mono_16k = alloc::vec![0.0f32; stream.available_read_frames()];
+    let _read = stream.read_frames_f32(&mut mono_16k)?;
+    Ok(mono_16k)
 }
 ```
 

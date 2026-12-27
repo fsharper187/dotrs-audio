@@ -3,13 +3,16 @@
 
 extern crate alloc;
 
+pub use capture::AudioCaptureStream;
 pub use dotrs_audio_core::{
-    ActiveBackend, AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota, DeclickAttenuator,
-    DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, LinuxOutputOptions, OutputTarget,
-    PcmFormat, PcmRingBuffer, SampleFormat, ShareMode, StreamingResampler, WindowsBackend,
-    WindowsOutputOptions, encode_wav_f32, encode_wav_pcm16, encode_wav_pcm16_from_f32,
-    map_frame_channels, sample_f32_to_i16, sample_i16_to_f32, sanitize_sample_f32,
-    sanitize_samples_f32,
+    ActiveBackend, AudioCaptureOptions, AudioError, AudioErrorKind, AudioOutputOptions, AudioQuota,
+    CaptureMode, CaptureOverflowPolicy, CaptureOverrunDeclicker, CaptureResampler,
+    CaptureRingBuffer, CaptureTarget, DeclickAttenuator, DeviceFallbackPolicy, DriveMode,
+    LinuxBackendPolicy, LinuxCaptureOptions, LinuxOutputOptions, MAX_CAPTURE_INPUT_GAIN,
+    OutputTarget, PcmFormat, PcmRingBuffer, SampleFormat, ShareMode, StreamingResampler,
+    WindowsBackend, WindowsCaptureOptions, WindowsOutputOptions, encode_wav_f32, encode_wav_pcm16,
+    encode_wav_pcm16_from_f32, map_frame_channels, sample_f32_to_i16, sample_i16_to_f32,
+    sanitize_sample_f32, sanitize_samples_f32,
 };
 #[cfg(feature = "fs")]
 pub use dotrs_audio_core::{
@@ -62,6 +65,7 @@ pub use synth_bridge::{
     write_synth_wav_pcm16_file,
 };
 
+pub mod capture;
 pub mod mixer;
 pub mod sequencer;
 pub mod stream;

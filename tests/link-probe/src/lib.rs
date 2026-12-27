@@ -6,16 +6,17 @@ extern crate alloc;
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
-    ActiveBackend, AudioMixer, AudioMixerOptions, AudioOutputOptions, AudioOutputStream,
-    AudioQuota, BiquadConfig, BiquadFilter, ChiptuneChannelMask, ChiptuneSequencer, ChiptuneSynth,
-    GateLength, GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, MixerBus, Note, OutputTarget,
-    PcmClip, Pitch, SequencerLoopMode, SequencerQuota, SfxArchetype, SfxGenerator, SoftClipMode,
-    SynthSequencer, VoicePlayParams, encode_mixer_wav_pcm16, encode_mml_wav_pcm16,
-    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16,
-    fill_stream_from_chiptune_sequencer, is_alsa_output_implemented, is_native_output_implemented,
-    is_pulse_output_implemented, is_wasapi_output_implemented, parse_mml_song_with_quota,
-    write_mixer_wav_f32_file, write_mml_wav_f32_file, write_sfx_wav_f32_file,
-    write_synth_wav_f32_file, write_wav_f32_file,
+    ActiveBackend, AudioCaptureOptions, AudioCaptureStream, AudioMixer, AudioMixerOptions,
+    AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig, BiquadFilter, CaptureMode,
+    CaptureTarget, ChiptuneChannelMask, ChiptuneSequencer, ChiptuneSynth, DeviceFallbackPolicy,
+    GateLength, GeneralSynth, LinuxBackendPolicy, LinuxCaptureOptions, LinuxOutputOptions,
+    MixerBus, Note, OutputTarget, PcmClip, Pitch, SequencerLoopMode, SequencerQuota, SfxArchetype,
+    SfxGenerator, SoftClipMode, SynthSequencer, VoicePlayParams, WindowsCaptureOptions,
+    encode_mixer_wav_pcm16, encode_mml_wav_pcm16, encode_sfx_wav_pcm16, encode_synth_wav_pcm16,
+    encode_wav_pcm16, fill_stream_from_chiptune_sequencer, is_alsa_output_implemented,
+    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
+    parse_mml_song_with_quota, write_mixer_wav_f32_file, write_mml_wav_f32_file,
+    write_sfx_wav_f32_file, write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -178,6 +179,38 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         16,
         &quota,
     ));
+    let cap_opts = black_box(
+        AudioCaptureOptions::new()
+            .with_sample_rate(16_000)
+            .with_channels(1)
+            .with_target(CaptureTarget::Memory)
+            .with_capture_mode(CaptureMode::Loopback)
+            .with_simulated_device_format(48_000, 2)
+            .with_windows(WindowsCaptureOptions::new())
+            .with_linux(LinuxCaptureOptions::new()),
+    );
+    if let Ok(mut cap) = AudioCaptureStream::create(&cap_opts) {
+        let dev_wave = [MathF::sin(0.25f32), MathF::sin(0.5f32)];
+        let _ = black_box(cap.inject_memory_device_frames_f32(&dev_wave));
+        let _ = black_box(cap.pump_device_frames(1));
+        let mut out_f32 = [0.0f32; 4];
+        let _ = black_box(cap.read_frames_f32(&mut out_f32));
+        let mut out_i16 = [0i16; 4];
+        let _ = black_box(cap.read_frames_i16(&mut out_i16));
+        cap.close();
+    }
+    let cap_hw_opts = black_box(
+        AudioCaptureOptions::new()
+            .with_target(CaptureTarget::Hardware)
+            .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull),
+    );
+    if let Ok(mut cap_hw) = AudioCaptureStream::create(&cap_hw_opts) {
+        let _ = black_box(cap_hw.pump_device_frames(4));
+        let _ = black_box(cap_hw.pause());
+        let _ = black_box(cap_hw.resume());
+        cap_hw.simulate_disconnect();
+        cap_hw.close();
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }
