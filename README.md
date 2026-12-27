@@ -1,15 +1,26 @@
-# dotrs-audio (v0.0.10)
+# dotrs-audio (v0.0.11)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.10）
+## 主な特徴（v0.0.11）
+
+- **Linux ネイティブ録音バックエンド（PulseAudio UNIX ソケット直結 ＋ ALSA `dlopen` / `ioctl` ＋ `LinuxBackendPolicy` 4 モード）**
+  - **PulseAudio UNIX ソケット直結録音（`ActiveBackend::PulseSocket`）**：`-lpulse` リンクゼロ（SHM / MEMFD 無効・`MSG_NOSIGNAL` による `SIGPIPE` 抑止）。`GET_SERVER_INFO` による `default_sink_name.monitor` 自動解決（`CaptureMode::Loopback`・拒否時 `@DEFAULT_MONITOR@` 1 回試行・物理マイク誤接続防止）、明示 `fragsize` による低遅延フラグメント受信、分割 `recv` 耐性付き `PulseRecordFramer`、`EventAsync` / `Polling` 駆動、`OP_CORK_RECORD_STREAM` 一時停止・再開、`OP_DELETE_RECORD_STREAM` クリーン終了に対応。
+  - **ALSA 2 段録音バックエンド（`-lasound` リンクゼロ）**：
+    - Tier 1（`ActiveBackend::AlsaLib`）：`libasound.so.2` を `dlopen(RTLD_LAZY | RTLD_LOCAL)` / `dlsym` で動的ロード（`SND_PCM_STREAM_CAPTURE`・`SND_PCM_NONBLOCK`・`snd_pcm_wait` / `snd_pcm_readi`・`snd_pcm_drop` → `snd_pcm_close` → `dlclose` の厳格寿命順序）。
+    - Tier 2（`ActiveBackend::AlsaIoctl`）：最小環境（Alpine 等）向けに `/dev/snd/pcmC*D*c` カーネル `ioctl`（`SNDRV_PCM_IOCTL_READI_FRAMES`、glibc `c_ulong` / musl `c_int` 差異吸収）へ自動退避。
+    - `CaptureMode::Loopback` 指定時は `/sys/class/sound/card*/id`（および `/proc/asound/cards`）で `snd-aloop`（`"Loopback"`）の存在を確認し、不在時は物理マイクを誤オープンせず即座に不在エラーを返却。
+  - **決定論的 6 形式 PCM デコーダ（`FLOAT_LE` / `S16_LE` / `S32_LE` / `S24_3LE` / `S24_LE` / `U8`）** および `socketpair` 模擬サーバー自己検証を完備。
+  - **`LinuxBackendPolicy` 4 モード**（`PulseThenAlsa` / `AlsaThenPulse` / `PulseSocketOnly` / `AlsaOnly`）と `LinuxCaptureOptions::with_drive_mode_override` による柔軟なバックエンド選択・安全弁 4 退避に対応。
+
+## 継承機能（v0.0.1〜v0.0.10）
 
 - **Windows WASAPI 録音バックエンド（`CaptureMode::Microphone` / `CaptureMode::Loopback` × `EventAsync` / `Polling`）**
   - 専用 MTA ワーカースレッド内で `IMMDeviceEnumerator` / `IMMDevice` / `IAudioClient` / `IAudioCaptureClient` の全ライフサイクル（`CoInitializeEx`〜`Release`〜`CoUninitialize`）を完結。
   - 既定録音エンドポイント（`eCapture`）からのマイク入力と、既定出力エンドポイント（`eRender`）＋ `AUDCLNT_STREAMFLAGS_LOOPBACK` によるシステム出力ループバック録音の両対応。
   - `DriveMode::EventAsync`（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` 拒否時の自動退避・上限 20ms タイムアウト待機による無音ループバック時デッドロック防止）と `DriveMode::Polling`（周期 `2..=10ms`）を共通設定・OS 別上書きで切替可能。
   - `AUDCLNT_BUFFERFLAGS_SILENT` の安全無音化、`WAVEFORMATEXTENSIBLE`（`wValidBitsPerSample` 考慮：Float32 / PCM16 / PCM24 packed / PCM32）変換、リアルタイム経路でのヒープ確保・Mutex ゼロを達成し、`Arc<CaptureRingBuffer>`（Lock-Free SPSC）へ直接プッシュ。
-  - デバイス不在・アクセス拒否（`E_ACCESSDENIED` / `E_NOTFOUND`）・録音中切断時の安全弁 4 遷移（`ReturnError` では既録音フレーム回収後に `StreamDisconnected`、`FallbackToNull` では `Null` 自動退避）。`ShareMode::Exclusive` は `UnsupportedFormat` で明示拒否（Linux 実機録音は `v0.0.11` 予定）。
+  - デバイス不在・アクセス拒否（`E_ACCESSDENIED` / `E_NOTFOUND`）・録音中切断時の安全弁 4 遷移（`ReturnError` では既録音フレーム回収後に `StreamDisconnected`、`FallbackToNull` では `Null` 自動退避）。`ShareMode::Exclusive` は `UnsupportedFormat` で明示拒否。
 
 ## 継承機能（v0.0.1〜v0.0.9）
 
@@ -229,6 +240,37 @@ pub fn capture_loopback_nonblocking() -> Result<alloc::vec::Vec<f32>, AudioError
     let mut stream = AudioCaptureStream::create(&opts)?;
     let frames = stream.available_read_frames().min(256);
     let mut out = alloc::vec![0.0f32; frames.saturating_mul(2)];
+    let _read = stream.read_frames_f32(&mut out)?;
+    stream.close();
+    Ok(out)
+}
+```
+
+### Linux PulseAudio / ALSA 録音バックエンド選択例（v0.0.11）
+
+```rust
+use dotrs_audio::{
+    AudioCaptureOptions, AudioCaptureStream, AudioError, CaptureMode, CaptureTarget,
+    DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, LinuxCaptureOptions,
+};
+
+pub fn capture_linux_loopback() -> Result<alloc::vec::Vec<f32>, AudioError> {
+    let opts = AudioCaptureOptions::new()
+        .with_sample_rate(16_000)
+        .with_channels(1)
+        .with_target(CaptureTarget::Hardware)
+        .with_capture_mode(CaptureMode::Loopback)
+        .with_drive_mode(DriveMode::EventAsync)
+        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull)
+        .with_linux(
+            LinuxCaptureOptions::new()
+                .with_backend(LinuxBackendPolicy::AlsaThenPulse)
+                .with_drive_mode_override(DriveMode::EventAsync),
+        );
+
+    let mut stream = AudioCaptureStream::create(&opts)?;
+    let frames = stream.available_read_frames().min(256);
+    let mut out = alloc::vec![0.0f32; frames];
     let _read = stream.read_frames_f32(&mut out)?;
     stream.close();
     Ok(out)

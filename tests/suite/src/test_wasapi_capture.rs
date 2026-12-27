@@ -8,7 +8,7 @@ use dotrs_audio::{
     ActiveBackend, AudioCaptureOptions, AudioCaptureStream, AudioErrorKind, AudioOutputOptions,
     AudioOutputStream, AudioQuota, CaptureMode, CaptureTarget, DeviceFallbackPolicy, DriveMode,
     OutputTarget, ShareMode, StreamState, WindowsCaptureOptions, encode_wav_pcm16_from_f32,
-    is_wasapi_output_implemented,
+    is_native_output_implemented, is_wasapi_output_implemented,
 };
 
 const WAIT_STEP_MS: u32 = 10;
@@ -103,11 +103,26 @@ fn check_open_err_kind(
 }
 
 pub fn test_wasapi_capture_exclusive_rejection() -> Result<(), String> {
-    let expected = if is_wasapi_output_implemented() {
-        AudioErrorKind::UnsupportedFormat
-    } else {
-        AudioErrorKind::BackendUnavailable
-    };
+    if !is_native_output_implemented() {
+        let opts = AudioCaptureOptions::new()
+            .with_target(CaptureTarget::Hardware)
+            .with_fallback_policy(DeviceFallbackPolicy::ReturnError);
+        if AudioCaptureStream::create(&opts).err().map(|e| e.kind())
+            != Some(AudioErrorKind::BackendUnavailable)
+        {
+            return Err(String::from(
+                "未実装環境で BackendUnavailable が返されません",
+            ));
+        }
+        return Ok(());
+    }
+    if !is_wasapi_output_implemented() {
+        Console::write_line(
+            "INFO: Windows WASAPI 対象外環境のため ShareMode::Exclusive 録音拒否検証をスキップ",
+        );
+        return Ok(());
+    }
+    let expected = AudioErrorKind::UnsupportedFormat;
     let ex_err = AudioCaptureOptions::new()
         .with_target(CaptureTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError)
@@ -275,6 +290,12 @@ fn run_loopback_event_case(app_rate: u32, app_ch: u16) -> Result<(), String> {
 }
 
 pub fn test_wasapi_loopback_event_async_and_safety() -> Result<(), String> {
+    if !is_wasapi_output_implemented() {
+        Console::write_line(
+            "INFO: Windows WASAPI 対象外環境のため WASAPI Loopback EventAsync 検証をスキップ",
+        );
+        return Ok(());
+    }
     let mut render_guard = start_silent_render_driver();
     let res1 = run_loopback_event_case(16_000, 1);
     let res2 = run_loopback_event_case(48_000, 2);
@@ -286,6 +307,12 @@ pub fn test_wasapi_loopback_event_async_and_safety() -> Result<(), String> {
 }
 
 pub fn test_wasapi_loopback_polling_and_idle_shutdown() -> Result<(), String> {
+    if !is_wasapi_output_implemented() {
+        Console::write_line(
+            "INFO: Windows WASAPI 対象外環境のため WASAPI Loopback Polling 検証をスキップ",
+        );
+        return Ok(());
+    }
     // 出力ストリーム未起動（アイドル）状態での非ブロッキング読み出し＆高速クローズ
     let idle_opts = AudioCaptureOptions::new()
         .with_sample_rate(48_000)
@@ -394,6 +421,12 @@ pub fn test_wasapi_loopback_polling_and_idle_shutdown() -> Result<(), String> {
 }
 
 pub fn test_wasapi_microphone_event_and_polling() -> Result<(), String> {
+    if !is_wasapi_output_implemented() {
+        Console::write_line(
+            "INFO: Windows WASAPI 対象外環境のため WASAPI Microphone 検証をスキップ",
+        );
+        return Ok(());
+    }
     let modes = [
         ("Microphone/EventAsync", DriveMode::EventAsync),
         ("Microphone/Polling", DriveMode::Polling),

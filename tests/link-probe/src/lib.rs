@@ -225,11 +225,41 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             .with_capture_mode(CaptureMode::Microphone)
             .with_drive_mode(DriveMode::Polling)
             .with_windows(WindowsCaptureOptions::new().with_share_mode(ShareMode::Shared))
+            .with_linux(
+                LinuxCaptureOptions::new()
+                    .with_backend(LinuxBackendPolicy::AlsaThenPulse)
+                    .with_drive_mode_override(DriveMode::EventAsync),
+            )
             .with_fallback_policy(DeviceFallbackPolicy::ReturnError),
     );
     if let Ok(mut cap_mic) = AudioCaptureStream::create(&cap_mic_opts) {
         let _ = black_box(cap_mic.active_backend());
         cap_mic.close();
+    }
+    let cap_linux_policies = [
+        LinuxBackendPolicy::PulseThenAlsa,
+        LinuxBackendPolicy::AlsaThenPulse,
+        LinuxBackendPolicy::PulseSocketOnly,
+        LinuxBackendPolicy::AlsaOnly,
+    ];
+    for policy in cap_linux_policies {
+        let lp_opts = black_box(
+            AudioCaptureOptions::new()
+                .with_target(CaptureTarget::Hardware)
+                .with_capture_mode(CaptureMode::Loopback)
+                .with_drive_mode(DriveMode::EventAsync)
+                .with_linux(
+                    LinuxCaptureOptions::new()
+                        .with_backend(policy)
+                        .with_capture_mode_override(CaptureMode::Microphone)
+                        .with_drive_mode_override(DriveMode::Polling),
+                )
+                .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull),
+        );
+        if let Ok(mut lp_cap) = AudioCaptureStream::create(&lp_opts) {
+            let _ = black_box(lp_cap.active_backend());
+            lp_cap.close();
+        }
     }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)

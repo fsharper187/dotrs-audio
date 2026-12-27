@@ -30,7 +30,7 @@ const fn io(kind: u8, nr: u8) -> c_ulong {
     ioc(IOC_NONE, kind, nr, 0)
 }
 
-const fn ior<T>(kind: u8, nr: u8) -> c_ulong {
+pub(crate) const fn ior<T>(kind: u8, nr: u8) -> c_ulong {
     ioc(IOC_READ, kind, nr, size_of::<T>())
 }
 
@@ -42,29 +42,29 @@ const fn iowr<T>(kind: u8, nr: u8) -> c_ulong {
     ioc(IOC_READ | IOC_WRITE, kind, nr, size_of::<T>())
 }
 
-const SNDRV_PCM_IOCTL_PVERSION: c_ulong = ior::<c_int>(b'A', 0x00);
+pub(crate) const SNDRV_PCM_IOCTL_PVERSION: c_ulong = ior::<c_int>(b'A', 0x00);
 const SNDRV_PCM_IOCTL_HW_REFINE: c_ulong = iowr::<SndPcmHwParams>(b'A', 0x10);
 const SNDRV_PCM_IOCTL_HW_PARAMS: c_ulong = iowr::<SndPcmHwParams>(b'A', 0x11);
-const SNDRV_PCM_IOCTL_PREPARE: c_ulong = io(b'A', 0x40);
-const SNDRV_PCM_IOCTL_START: c_ulong = io(b'A', 0x42);
-const SNDRV_PCM_IOCTL_DROP: c_ulong = io(b'A', 0x43);
-const SNDRV_PCM_IOCTL_PAUSE: c_ulong = iow::<c_int>(b'A', 0x45);
-const SNDRV_PCM_IOCTL_RESUME: c_ulong = io(b'A', 0x47);
+pub(crate) const SNDRV_PCM_IOCTL_PREPARE: c_ulong = io(b'A', 0x40);
+pub(crate) const SNDRV_PCM_IOCTL_START: c_ulong = io(b'A', 0x42);
+pub(crate) const SNDRV_PCM_IOCTL_DROP: c_ulong = io(b'A', 0x43);
+pub(crate) const SNDRV_PCM_IOCTL_PAUSE: c_ulong = iow::<c_int>(b'A', 0x45);
+pub(crate) const SNDRV_PCM_IOCTL_RESUME: c_ulong = io(b'A', 0x47);
 const SNDRV_PCM_IOCTL_WRITEI_FRAMES: c_ulong = iow::<SndXferi>(b'A', 0x50);
 
-const MASK_ACCESS: usize = 0;
-const MASK_FORMAT: usize = 1;
-const INTERVAL_CHANNELS: usize = 2;
-const INTERVAL_RATE: usize = 3;
-const INTERVAL_PERIOD_SIZE: usize = 5;
-const INTERVAL_BUFFER_SIZE: usize = 9;
+pub(crate) const MASK_ACCESS: usize = 0;
+pub(crate) const MASK_FORMAT: usize = 1;
+pub(crate) const INTERVAL_CHANNELS: usize = 2;
+pub(crate) const INTERVAL_RATE: usize = 3;
+pub(crate) const INTERVAL_PERIOD_SIZE: usize = 5;
+pub(crate) const INTERVAL_BUFFER_SIZE: usize = 9;
 
 const INTERVAL_FLAG_OPENMIN: u32 = 1 << 0;
 const INTERVAL_FLAG_OPENMAX: u32 = 1 << 1;
 const INTERVAL_FLAG_INTEGER: u32 = 1 << 2;
 const INTERVAL_FLAG_EMPTY: u32 = 1 << 3;
 
-const ACCESS_RW_INTERLEAVED: u32 = 3;
+pub(crate) const ACCESS_RW_INTERLEAVED: u32 = 3;
 const FORMAT_CANDIDATES: [(u32, PalSampleFormat, usize); 4] = [
     (14, PalSampleFormat::F32, 4), // FLOAT_LE
     (2, PalSampleFormat::I16, 2),  // S16_LE
@@ -77,7 +77,7 @@ const MAX_DEVS: u8 = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct SndMask {
+pub(crate) struct SndMask {
     bits: [u32; 8],
 }
 
@@ -92,7 +92,7 @@ impl SndMask {
         Self { bits: [0u32; 8] }
     }
 
-    fn contains(&self, bit_index: u32) -> bool {
+    pub(crate) fn contains(&self, bit_index: u32) -> bool {
         let word = (bit_index as usize) / 32;
         let shift = bit_index % 32;
         match self.bits.get(word) {
@@ -101,7 +101,7 @@ impl SndMask {
         }
     }
 
-    fn set_only(&mut self, bit_index: u32) {
+    pub(crate) fn set_only(&mut self, bit_index: u32) {
         *self = Self::empty();
         let word = (bit_index as usize) / 32;
         let shift = bit_index % 32;
@@ -113,7 +113,7 @@ impl SndMask {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct SndInterval {
+pub(crate) struct SndInterval {
     min: u32,
     max: u32,
     flags: u32,
@@ -128,7 +128,7 @@ impl SndInterval {
         }
     }
 
-    const fn effective_min(&self) -> u32 {
+    pub(crate) const fn effective_min(&self) -> u32 {
         if (self.flags & INTERVAL_FLAG_OPENMIN) != 0 {
             self.min.saturating_add(1)
         } else {
@@ -136,7 +136,7 @@ impl SndInterval {
         }
     }
 
-    const fn effective_max(&self) -> u32 {
+    pub(crate) const fn effective_max(&self) -> u32 {
         if (self.flags & INTERVAL_FLAG_OPENMAX) != 0 {
             self.max.saturating_sub(1)
         } else {
@@ -144,7 +144,7 @@ impl SndInterval {
         }
     }
 
-    fn set_single(&mut self, value: u32) {
+    pub(crate) fn set_single(&mut self, value: u32) {
         self.min = value;
         self.max = value;
         self.flags = INTERVAL_FLAG_INTEGER;
@@ -157,24 +157,24 @@ impl SndInterval {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct SndPcmHwParams {
+pub(crate) struct SndPcmHwParams {
     flags: u32,
-    masks: [SndMask; 3],
+    pub(crate) masks: [SndMask; 3],
     mres: [SndMask; 5],
-    intervals: [SndInterval; 12],
+    pub(crate) intervals: [SndInterval; 12],
     ires: [SndInterval; 9],
     rmask: u32,
     cmask: u32,
     info: u32,
     msbits: u32,
-    rate_num: u32,
-    rate_den: u32,
+    pub(crate) rate_num: u32,
+    pub(crate) rate_den: u32,
     fifo_size: c_ulong,
     reserved: [u8; 64],
 }
 
 impl SndPcmHwParams {
-    const fn any() -> Self {
+    pub(crate) const fn any() -> Self {
         Self {
             flags: 0,
             masks: [SndMask::any(); 3],
@@ -198,10 +198,10 @@ impl SndPcmHwParams {
 }
 
 #[repr(C)]
-struct SndXferi {
-    result: c_long,
-    buf: *mut c_void,
-    frames: c_ulong,
+pub(crate) struct SndXferi {
+    pub(crate) result: c_long,
+    pub(crate) buf: *mut c_void,
+    pub(crate) frames: c_ulong,
 }
 
 #[cfg(target_pointer_width = "64")]
@@ -301,7 +301,7 @@ impl Drop for AlsaIoctlDevice {
     }
 }
 
-fn hw_refine(fd: i32, params: &mut SndPcmHwParams) -> bool {
+pub(crate) fn hw_refine(fd: i32, params: &mut SndPcmHwParams) -> bool {
     params.rmask = u32::MAX;
     sys_ioctl_ptr(
         fd,
@@ -310,7 +310,7 @@ fn hw_refine(fd: i32, params: &mut SndPcmHwParams) -> bool {
     ) >= 0
 }
 
-fn hw_commit(fd: i32, params: &mut SndPcmHwParams) -> bool {
+pub(crate) fn hw_commit(fd: i32, params: &mut SndPcmHwParams) -> bool {
     params.rmask = u32::MAX;
     sys_ioctl_ptr(
         fd,
@@ -349,7 +349,12 @@ fn format_pcm_node_path(card: u8, dev: u8, out: &mut [u8; 32]) -> usize {
     pos
 }
 
-fn try_refine_single_interval(fd: i32, params: &mut SndPcmHwParams, idx: usize, target: u32) {
+pub(crate) fn try_refine_single_interval(
+    fd: i32,
+    params: &mut SndPcmHwParams,
+    idx: usize,
+    target: u32,
+) {
     let mut trial = *params;
     if let Some(interval) = trial.intervals.get_mut(idx) {
         if interval.is_empty() {

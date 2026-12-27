@@ -14,9 +14,14 @@ pub use capture::{
     MemoryCaptureBackend, NullCaptureBackend, PalCaptureBackend, PalCaptureConfig, PalCaptureMode,
     PalCaptureSink, PalCaptureSinkFactory, PalCaptureTarget,
 };
+pub use capture_codec::{
+    PcmCaptureEncoding, PulseFramingError, PulseRecordFramer, decode_le_pcm_to_f32,
+    verify_linux_capture_codecs_and_framing, verify_linux_pulse_capture_mock_session,
+};
 
 pub mod backend;
 pub mod capture;
+pub mod capture_codec;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "linux")]
@@ -27,11 +32,19 @@ pub mod windows;
 pub mod windows_capture;
 
 #[cfg(target_os = "linux")]
+mod linux_alsa_capture_dl;
+#[cfg(target_os = "linux")]
+mod linux_alsa_capture_ioctl;
+#[cfg(target_os = "linux")]
 mod linux_alsa_dl;
 #[cfg(target_os = "linux")]
 mod linux_alsa_ioctl;
 #[cfg(target_os = "linux")]
 mod linux_alsa_worker;
+#[cfg(target_os = "linux")]
+mod linux_pulse_capture;
+#[cfg(target_os = "linux")]
+mod linux_pulse_capture_mock;
 #[cfg(target_os = "linux")]
 mod linux_pulse_codec;
 #[cfg(target_os = "linux")]

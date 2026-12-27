@@ -46,7 +46,13 @@ pub const ESTRPIPE: i32 = 86;
 pub const EOPNOTSUPP: i32 = 95;
 
 pub const RTLD_LOCAL: c_int = 0;
+pub const RTLD_LAZY: c_int = 1;
 pub const RTLD_NOW: c_int = 2;
+
+#[cfg(target_env = "musl")]
+type RawIoctlReq = c_int;
+#[cfg(not(target_env = "musl"))]
+type RawIoctlReq = c_ulong;
 
 pub const CLOCK_MONOTONIC: i32 = 1;
 pub const HANDSHAKE_TIMEOUT_MS: u64 = 1_500;
@@ -129,6 +135,7 @@ struct CredCmsgBuf {
 unsafe extern "C" {
     fn __errno_location() -> *mut c_int;
     fn socket(domain: c_int, kind: c_int, protocol: c_int) -> c_int;
+    fn socketpair(domain: c_int, kind: c_int, protocol: c_int, sv: *mut c_int) -> c_int;
     fn connect(fd: c_int, addr: *const c_void, addrlen: u32) -> c_int;
     fn recv(fd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
     fn send(fd: c_int, buf: *const c_void, len: usize, flags: c_int) -> isize;
@@ -144,7 +151,7 @@ unsafe extern "C" {
     fn eventfd(initval: u32, flags: c_int) -> c_int;
     fn poll(fds: *mut PollFd, nfds: usize, timeout: c_int) -> c_int;
     fn open(pathname: *const u8, flags: c_int, ...) -> c_int;
-    fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+    fn ioctl(fd: c_int, request: RawIoctlReq, ...) -> c_int;
     fn dlopen(filename: *const u8, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const u8) -> *mut c_void;
     fn dlclose(handle: *mut c_void) -> c_int;
@@ -188,12 +195,33 @@ pub fn open_path_raw(path_with_nul: &[u8], flags: i32) -> i32 {
 
 /// 引数なしの `ioctl` を呼び出します。
 pub fn sys_ioctl_none(fd: i32, request: c_ulong) -> c_int {
-    unsafe { ioctl(fd, request, 0usize) }
+    unsafe { ioctl(fd, request as RawIoctlReq, 0usize) }
 }
 
 /// ポインタ引数を伴う `ioctl` を呼び出します。
 pub fn sys_ioctl_ptr(fd: i32, request: c_ulong, arg: *mut c_void) -> c_int {
-    unsafe { ioctl(fd, request, arg) }
+    unsafe { ioctl(fd, request as RawIoctlReq, arg) }
+}
+
+/// 接続済みの `AF_UNIX` `SOCK_STREAM | SOCK_CLOEXEC` ソケットペアを作成します。
+pub fn create_unix_socketpair() -> Result<(FdGuard, FdGuard), PalError> {
+    let mut sv = [-1 as c_int; 2];
+    let rc = unsafe { socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv.as_mut_ptr()) };
+    if rc != 0 {
+        return Err(PalError::DeviceUnavailable);
+    }
+    let (Some(&f0), Some(&f1)) = (sv.first(), sv.get(1)) else {
+        return Err(PalError::DeviceUnavailable);
+    };
+    let Some(g0) = FdGuard::from_raw(f0) else {
+        return Err(PalError::DeviceUnavailable);
+    };
+    let Some(g1) = FdGuard::from_raw(f1) else {
+        return Err(PalError::DeviceUnavailable);
+    };
+    g0.set_send_timeout_ms(HANDSHAKE_TIMEOUT_MS);
+    g1.set_send_timeout_ms(HANDSHAKE_TIMEOUT_MS);
+    Ok((g0, g1))
 }
 
 /// 動的共有ライブラリの RAII ガードです（`dlopen` / `dlclose`）。
@@ -206,10 +234,19 @@ unsafe impl Send for DlLibraryGuard {}
 impl DlLibraryGuard {
     /// 共有ライブラリを `RTLD_NOW | RTLD_LOCAL` で開きます。
     pub fn open(name_with_nul: &[u8]) -> Option<Self> {
+        Self::open_with_flags(name_with_nul, RTLD_NOW | RTLD_LOCAL)
+    }
+
+    /// 共有ライブラリを `RTLD_LAZY | RTLD_LOCAL` で開きます。
+    pub fn open_lazy(name_with_nul: &[u8]) -> Option<Self> {
+        Self::open_with_flags(name_with_nul, RTLD_LAZY | RTLD_LOCAL)
+    }
+
+    fn open_with_flags(name_with_nul: &[u8], flags: c_int) -> Option<Self> {
         if name_with_nul.is_empty() || name_with_nul.last() != Some(&0) {
             return None;
         }
-        let handle = unsafe { dlopen(name_with_nul.as_ptr(), RTLD_NOW | RTLD_LOCAL) };
+        let handle = unsafe { dlopen(name_with_nul.as_ptr(), flags) };
         if handle.is_null() {
             None
         } else {
@@ -316,6 +353,14 @@ impl FdGuard {
                 size_of::<c_int>() as u32,
             );
         }
+    }
+
+    /// 生 FD からバイト列を読み出します。
+    pub fn read_bytes(&self, buf: &mut [u8]) -> isize {
+        if buf.is_empty() {
+            return 0;
+        }
+        unsafe { read(self.fd, buf.as_mut_ptr().cast::<c_void>(), buf.len()) }
     }
 
     /// 非ブロッキングでソケットから受信します（`MSG_DONTWAIT`）。

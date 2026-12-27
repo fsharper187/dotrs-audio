@@ -10,19 +10,19 @@ use crate::linux_sys::{
 pub const PSTREAM_HEADER_BYTES: usize = 20;
 pub const CHANNEL_CONTROL: u32 = 0xFFFF_FFFF;
 pub const MAX_CONTROL_PAYLOAD_BYTES: usize = 262_144;
-const PROTOCOL_VERSION_TARGET: u32 = 16;
-const PROTOCOL_VERSION_MIN: u32 = 13;
-const PROTOCOL_VERSION_MASK: u32 = 0x0000_FFFF;
-const PA_VOLUME_NORM: u32 = 0x0001_0000;
-const PA_INVALID_INDEX: u32 = 0xFFFF_FFFF;
+pub(crate) const PROTOCOL_VERSION_TARGET: u32 = 16;
+pub(crate) const PROTOCOL_VERSION_MIN: u32 = 13;
+pub(crate) const PROTOCOL_VERSION_MASK: u32 = 0x0000_FFFF;
+pub(crate) const PA_VOLUME_NORM: u32 = 0x0001_0000;
+pub(crate) const PA_INVALID_INDEX: u32 = 0xFFFF_FFFF;
 
-const OP_ERROR: u32 = 0;
-const OP_REPLY: u32 = 2;
+pub(crate) const OP_ERROR: u32 = 0;
+pub(crate) const OP_REPLY: u32 = 2;
 const OP_CREATE_PLAYBACK_STREAM: u32 = 3;
 const OP_DELETE_PLAYBACK_STREAM: u32 = 4;
-const OP_AUTH: u32 = 8;
-const OP_SET_CLIENT_NAME: u32 = 9;
-const OP_GET_SERVER_INFO: u32 = 20;
+pub(crate) const OP_AUTH: u32 = 8;
+pub(crate) const OP_SET_CLIENT_NAME: u32 = 9;
+pub(crate) const OP_GET_SERVER_INFO: u32 = 20;
 const OP_CORK_PLAYBACK_STREAM: u32 = 41;
 pub const OP_REQUEST: u32 = 61;
 pub const OP_PLAYBACK_STREAM_KILLED: u32 = 64;
@@ -32,6 +32,7 @@ const TAG_BOOL_FALSE: u8 = b'0';
 const TAG_STRING: u8 = b't';
 const TAG_STRING_NULL: u8 = b'N';
 const TAG_U32: u8 = b'L';
+const TAG_U8: u8 = b'B';
 const TAG_SAMPLE_SPEC: u8 = b'a';
 const TAG_ARBITRARY: u8 = b'x';
 const TAG_CHANNEL_MAP: u8 = b'm';
@@ -42,7 +43,7 @@ const PA_SAMPLE_S16LE: u8 = 3;
 const PA_SAMPLE_FLOAT32LE: u8 = 5;
 const PA_SAMPLE_S32LE: u8 = 7;
 const PA_SAMPLE_S24LE: u8 = 9;
-const MAX_PULSE_CHANNELS: u8 = 32;
+pub(crate) const MAX_PULSE_CHANNELS: u8 = 32;
 
 /// PulseAudio ネイティブプロトコルのサンプルエンコーディング種別です。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -137,12 +138,12 @@ pub fn read_u32_be(bytes: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_be_bytes(arr))
 }
 
-struct TagWriter {
+pub(crate) struct TagWriter {
     buf: Vec<u8>,
 }
 
 impl TagWriter {
-    fn create_packet(opcode: u32, tag_id: u32) -> Self {
+    pub(crate) fn create_packet(opcode: u32, tag_id: u32) -> Self {
         let mut buf = Vec::with_capacity(256);
         buf.resize(PSTREAM_HEADER_BYTES, 0);
         let mut writer = Self { buf };
@@ -151,41 +152,46 @@ impl TagWriter {
         writer
     }
 
-    fn put_u32(&mut self, value: u32) {
+    pub(crate) fn put_u32(&mut self, value: u32) {
         self.buf.push(TAG_U32);
         self.buf.extend_from_slice(&value.to_be_bytes());
     }
 
-    fn put_bool(&mut self, value: bool) {
+    pub(crate) fn put_u8(&mut self, value: u8) {
+        self.buf.push(TAG_U8);
+        self.buf.push(value);
+    }
+
+    pub(crate) fn put_bool(&mut self, value: bool) {
         self.buf
             .push(if value { TAG_BOOL_TRUE } else { TAG_BOOL_FALSE });
     }
 
-    fn put_string(&mut self, text: &str) {
+    pub(crate) fn put_string(&mut self, text: &str) {
         self.buf.push(TAG_STRING);
         self.buf.extend_from_slice(text.as_bytes());
         self.buf.push(0);
     }
 
-    fn put_string_null(&mut self) {
+    pub(crate) fn put_string_null(&mut self) {
         self.buf.push(TAG_STRING_NULL);
     }
 
-    fn put_arbitrary(&mut self, bytes: &[u8]) {
+    pub(crate) fn put_arbitrary(&mut self, bytes: &[u8]) {
         self.buf.push(TAG_ARBITRARY);
         self.buf
             .extend_from_slice(&(bytes.len() as u32).to_be_bytes());
         self.buf.extend_from_slice(bytes);
     }
 
-    fn put_sample_spec(&mut self, format: u8, channels: u8, rate: u32) {
+    pub(crate) fn put_sample_spec(&mut self, format: u8, channels: u8, rate: u32) {
         self.buf.push(TAG_SAMPLE_SPEC);
         self.buf.push(format);
         self.buf.push(channels);
         self.buf.extend_from_slice(&rate.to_be_bytes());
     }
 
-    fn put_channel_map(&mut self, channels: u8) {
+    pub(crate) fn put_channel_map(&mut self, channels: u8) {
         self.buf.push(TAG_CHANNEL_MAP);
         self.buf.push(channels);
         let std_map: Option<&[u8]> = match channels {
@@ -210,7 +216,7 @@ impl TagWriter {
         }
     }
 
-    fn put_cvolume(&mut self, channels: u8, volume: u32) {
+    pub(crate) fn put_cvolume(&mut self, channels: u8, volume: u32) {
         self.buf.push(TAG_CVOLUME);
         self.buf.push(channels);
         let mut idx = 0u8;
@@ -220,7 +226,7 @@ impl TagWriter {
         }
     }
 
-    fn put_proplist_single(&mut self, key: &str, value: &str) {
+    pub(crate) fn put_proplist_single(&mut self, key: &str, value: &str) {
         self.buf.push(TAG_PROPLIST);
         self.put_string(key);
         let val_len = value.len().saturating_add(1) as u32;
@@ -232,7 +238,7 @@ impl TagWriter {
         self.buf.push(TAG_STRING_NULL);
     }
 
-    fn finish(mut self) -> Result<Vec<u8>, PalError> {
+    pub(crate) fn finish(mut self) -> Result<Vec<u8>, PalError> {
         let payload_len = self
             .buf
             .len()
@@ -271,7 +277,27 @@ impl<'a> TagReader<'a> {
         Some(val)
     }
 
-    fn skip_string_or_null(&mut self) -> Option<()> {
+    pub(crate) fn read_optional_string(&mut self) -> Option<Option<&'a str>> {
+        match self.read_byte()? {
+            TAG_STRING_NULL => Some(None),
+            TAG_STRING => {
+                let start = self.pos;
+                while let Some(&b) = self.data.get(self.pos) {
+                    if b == 0 {
+                        let raw = self.data.get(start..self.pos)?;
+                        let text = core::str::from_utf8(raw).ok()?;
+                        self.pos = self.pos.saturating_add(1);
+                        return Some(Some(text));
+                    }
+                    self.pos = self.pos.saturating_add(1);
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn skip_string_or_null(&mut self) -> Option<()> {
         match self.read_byte()? {
             TAG_STRING_NULL => Some(()),
             TAG_STRING => {
@@ -287,7 +313,7 @@ impl<'a> TagReader<'a> {
         }
     }
 
-    fn read_sample_spec(&mut self) -> Option<(u8, u8, u32)> {
+    pub(crate) fn read_sample_spec(&mut self) -> Option<(u8, u8, u32)> {
         if self.read_byte()? != TAG_SAMPLE_SPEC {
             return None;
         }
@@ -383,7 +409,7 @@ fn wait_fd_event(sock: &FdGuard, events: i16, deadline_ms: u64) -> Result<(), Pa
     }
 }
 
-fn send_all_deadline(
+pub(crate) fn send_all_deadline(
     sock: &FdGuard,
     data: &[u8],
     deadline_ms: u64,
@@ -421,7 +447,11 @@ fn send_all_deadline(
     Ok(())
 }
 
-fn recv_exact_deadline(sock: &FdGuard, dst: &mut [u8], deadline_ms: u64) -> Result<(), PalError> {
+pub(crate) fn recv_exact_deadline(
+    sock: &FdGuard,
+    dst: &mut [u8],
+    deadline_ms: u64,
+) -> Result<(), PalError> {
     let mut offset = 0usize;
     while offset < dst.len() {
         let Some(rest) = dst.get_mut(offset..) else {
@@ -447,7 +477,7 @@ fn recv_exact_deadline(sock: &FdGuard, dst: &mut [u8], deadline_ms: u64) -> Resu
     Ok(())
 }
 
-fn recv_reply_for_tag(
+pub(crate) fn recv_reply_for_tag(
     sock: &FdGuard,
     expected_tag: u32,
     deadline_ms: u64,

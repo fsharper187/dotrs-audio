@@ -8,6 +8,7 @@ extern crate alloc;
 mod test_alsa;
 mod test_capture;
 mod test_capture_safety;
+mod test_linux_capture;
 mod test_mixer_core;
 mod test_mixer_stream;
 mod test_mml_sequencer;
@@ -410,6 +411,24 @@ fn suite_main() -> i32 {
     run_case(
         "WASAPI マイク録音 EventAsync/Polling 実機または不在安全退避",
         test_wasapi_capture::test_wasapi_microphone_event_and_polling,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux 録音 PCM 6形式デコーダ 0 ULP・Pulse 分割フレーミング・模擬ソケット往復",
+        test_linux_capture::test_linux_capture_codecs_framing_and_mock,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux 録音 LinuxBackendPolicy 全4種×CaptureMode 2種×DriveMode 2種 実機/退避",
+        test_linux_capture::test_linux_capture_policy_matrix,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Linux 録音 安全弁1（16kHz/1ch・48kHz/2ch）と一時停止/切断/終了安全性",
+        test_linux_capture::test_linux_capture_resample_and_lifecycle,
         &mut passed,
         &mut failed,
     );

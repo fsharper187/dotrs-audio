@@ -31,26 +31,33 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).
 - **PulseAudio Native Protocol (v16) Public Wire Format & Linux `AF_UNIX` ABI**:
   Clean-room implementation of the 20-byte big-endian `pstream` frame header,
-  `tagstruct` field tags, inline PCM sample encodings (`S16LE`, `S24LE`, `S32LE`,
-  `FLOAT32LE`), and control opcodes (`OpAuth`, `OpSetClientName`,
-  `OpGetServerInfo`, `OpCreatePlaybackStream`, `OpDeletePlaybackStream`,
-  `OpCorkPlaybackStream`, `OpRequest`, `OpPlaybackStreamKilled`) over Linux
-  `AF_UNIX` sockets with `MSG_NOSIGNAL` and `SCM_CREDENTIALS`. No LGPL-licensed
-  `libpulse` source code or `/usr/include/pulse/*` headers were read,
-  referenced, or linked.
+  `tagstruct` field tags, inline PCM sample encodings (`U8`, `S16LE`, `S24LE`,
+  `S24_32LE`, `S32LE`, `FLOAT32LE`), playback opcodes (`OpAuth`,
+  `OpSetClientName`, `OpGetServerInfo`, `OpCreatePlaybackStream`,
+  `OpDeletePlaybackStream`, `OpCorkPlaybackStream`, `OpRequest`,
+  `OpPlaybackStreamKilled`), and capture opcodes (`OpCreateRecordStream`,
+  `OpDeleteRecordStream`, `OpCorkRecordStream`, `OpRecordStreamKilled`, and
+  `.monitor` / `@DEFAULT_MONITOR@` loopback source resolution via
+  `OpGetServerInfo`) over Linux `AF_UNIX` sockets with `MSG_NOSIGNAL` and
+  `SCM_CREDENTIALS`. No LGPL-licensed `libpulse` source code or
+  `/usr/include/pulse/*` headers were read, referenced, or linked.
 - **ALSA Public C ABI (`libasound.so.2` runtime `dlopen`) & Linux Kernel
-  `/dev/snd/pcmC*D*p` UAPI (`Linux-syscall-note`)**:
+  `/dev/snd/pcmC*D*{p,c}` UAPI (`Linux-syscall-note`)**:
   - Tier 1 (`ActiveBackend::AlsaLib`) dynamically loads `libasound.so.2` at
     runtime via `dlopen` / `dlsym` using opaque handle types (`SndPcm`,
-    `SndPcmHwParams`) and publicly documented C ABI function signatures only.
-    No compile-time `-lasound` link, no variadic error callbacks, and no
-    LGPL-2.1 `alsa-lib` source code or internal macros were referenced or
-    copied.
+    `SndPcmHwParams`) and publicly documented playback/capture C ABI function
+    signatures only (`SND_PCM_STREAM_PLAYBACK`, `SND_PCM_STREAM_CAPTURE`,
+    `snd_pcm_writei`, `snd_pcm_readi`, `snd_pcm_wait`). No compile-time
+    `-lasound` link, no variadic error callbacks, and no LGPL-2.1 `alsa-lib`
+    source code or internal macros were referenced or copied.
   - Tier 2 (`ActiveBackend::AlsaIoctl`) communicates directly with Linux kernel
-    ALSA PCM character devices (`/dev/snd/pcmC*D*p`) using standard kernel
-    system-call boundary UAPI `ioctl` numbers and layouts (`Linux-syscall-note`
-    exception: `PVERSION`, `HW_REFINE`, `HW_PARAMS`, `PREPARE`, `START`, `DROP`,
-    `PAUSE`, `RESUME`, `WRITEI_FRAMES`).
+    ALSA PCM character devices (`/dev/snd/pcmC*D*p` and `/dev/snd/pcmC*D*c`)
+    using standard kernel system-call boundary UAPI `ioctl` numbers and layouts
+    (`Linux-syscall-note` exception: `PVERSION`, `HW_REFINE`, `HW_PARAMS`,
+    `PREPARE`, `START`, `DROP`, `PAUSE`, `RESUME`, `WRITEI_FRAMES`,
+    `READI_FRAMES`). Loopback capture inspects `/sys/class/sound/card*/id` (and
+    `/proc/asound/cards`) for `snd-aloop` (`Loopback`) to avoid opening
+    physical microphones.
 - **Public Chiptune / DSP Acoustic Specifications (`dotrs-audio-synth`)**:
   - Clean-room waveform synthesis using publicly documented acoustic formulas:
     12-TET MIDI pitch conversion (`440 * 2^((n - 69) / 12)`), NTSC 2A03 APU

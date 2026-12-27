@@ -118,9 +118,14 @@ pub fn test_capture_overrun_sanitize_fallback_and_states() -> Result<(), String>
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError);
     match AudioCaptureStream::create(&hw_err_opts) {
         Ok(mut hw_stream) => {
-            if hw_stream.active_target() != CaptureTarget::Hardware
-                || hw_stream.active_backend() != ActiveBackend::Wasapi
-            {
+            let valid_backend = matches!(
+                hw_stream.active_backend(),
+                ActiveBackend::Wasapi
+                    | ActiveBackend::PulseSocket
+                    | ActiveBackend::AlsaLib
+                    | ActiveBackend::AlsaIoctl
+            );
+            if hw_stream.active_target() != CaptureTarget::Hardware || !valid_backend {
                 hw_stream.close();
                 return Err(String::from("Hardware 録音実機起動後の状態が不正です"));
             }

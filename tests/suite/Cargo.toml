@@ -1,6 +1,6 @@
 [package]
 name = "dotrs-audio-test-suite"
-version = "0.0.10"
+version = "0.0.11"
 edition = "2024"
 license-file = "../../LICENSE"
 
@@ -15,3 +15,4 @@ bench = false
 [dependencies]
 dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false, features = ["standalone-runtime", "fs", "process"] }
 dotrs-audio = { path = "../../crates/dotrs-audio", default-features = false, features = ["fs"] }
+dotrs-audio-pal = { path = "../../crates/dotrs-audio-pal", default-features = false }
