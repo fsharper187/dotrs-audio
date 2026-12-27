@@ -24,6 +24,10 @@ pub use crate::codec_bridge::{
 pub use crate::codec_bridge::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 pub use crate::codec_bridge::{decode_flac_file_to_f32, decode_flac_file_to_i32};
+#[cfg(feature = "codec-mp3")]
+pub use crate::codec_bridge::{decode_mp3_bytes_to_f32, decode_mp3_bytes_with_gapless};
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+pub use crate::codec_bridge::{decode_mp3_file_to_f32, decode_mp3_file_with_gapless};
 #[cfg(feature = "codec-vorbis")]
 pub use crate::codec_bridge::{decode_vorbis_bytes_to_f32, decode_vorbis_bytes_with_loop};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
@@ -46,6 +50,26 @@ pub use dotrs_audio_codec::{
     IMA4_SAMPLES_PER_PACKET, decode_ieee80_f64, decode_ieee80_sample_rate, encode_aiff_bytes_f32,
     encode_aiff_bytes_f64, encode_aiff_bytes_i16, encode_aiff_bytes_i32, encode_ieee80_f64,
     encode_ieee80_u32,
+};
+#[cfg(feature = "codec-mp3")]
+pub use dotrs_audio_codec::{
+    ALIAS_C, COUNT1_A_HCOD, COUNT1_A_HLEN, COUNT1_A_LUT, GranuleInfo, HUFF_LINBITS, HUFF_TAB_INDEX,
+    HUFF_TABS, Id3v2SkipResult, ItunSmpbInfo, MP3_BIT_RESERVOIR_BYTES, MP3_DECODER_DELAY,
+    MP3_HEADER_BYTES, MPEG1_FRAME_SAMPLES, MPEG2_FRAME_SAMPLES, Mp3BitReader, Mp3BitReservoir,
+    Mp3ChannelMode, Mp3ChannelSynthState, Mp3DecodeOptions, Mp3DecodedAudio, Mp3Decoder,
+    Mp3FrameHeader, Mp3GaplessInfo, Mp3SideInfo, Mp3SynthTables, Mp3VbrHeaderKind, MpegVersion,
+    NR_OF_SFB_BLOCK, PRETAB, SFB_LONG_BOUNDS, SFB_SHORT_BOUNDS, SLEN1_MPEG1, SLEN2_MPEG1,
+    ScaleFactors, VbrTagParseResult, alias_cs_ca, apply_alias_reduction, apply_joint_stereo,
+    compute_frame_crc16, compute_region_bounds, decode_big_values_pair, decode_count1_quad,
+    decode_mp3_bytes_f32, decode_mp3_bytes_f32_with_gapless, decode_mp3_bytes_f64,
+    decode_mp3_bytes_i16, decode_mp3_bytes_i32, decode_scalefactors_lsf, decode_scalefactors_mpeg1,
+    decode_synchsafe_u32, find_first_sync_in_slice, find_trailing_tag_end,
+    hybrid_synthesize_channel, imdct_36_windowed, imdct_short_windowed, is_trailing_tag_prefix,
+    is_valid_id3v2_header, mixed_long_lines, mixed_long_sfb_count, mixed_long_subbands,
+    mpeg1_is_ratios, parse_side_info, parse_vbr_header_frame, polyphase_synth_step,
+    reorder_short_block, requantize_channel, requantize_sample, sample_rate_table_index,
+    sfb_long_table, sfb_short_table, skip_leading_id3v2, synth_window_d,
+    synthesize_granule_channel,
 };
 #[cfg(feature = "codec-au")]
 pub use dotrs_audio_codec::{
@@ -123,6 +147,8 @@ pub use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32, write_flac_file_f32,
     write_flac_file_f64, write_flac_file_i16, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+pub use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 pub use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]

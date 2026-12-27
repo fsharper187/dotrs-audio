@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.6)
+# dotrs-audio (v0.1.7)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.6：Phase C 第 7 弾）
+## 主な特徴（v0.1.7：Phase C 第 8 弾）
+
+- **MP3（ISO/IEC 11172-3 / 13818-3 / MPEG-2.5 Layer III）ストリーミングデコーダ統合（`mp3` / `codec-mp3`）**
+  - **全 9 サンプルレート・2 フレーム連続同期ロック**：MPEG-1（44.1 / 48 / 32 kHz）、MPEG-2 LSF（22.05 / 24 / 16 kHz）、MPEG-2.5（11.025 / 12 / 8 kHz）の Layer III（Mono / Stereo / Joint Stereo [MS & IS] / Dual Channel、CRC-16 対応）に対応。単発偽同期バイトのスキップ、Layer I / II の安全拒否、`CodecQuota` 防御を完備。
+  - **タグスキップ ＆ ギャップレス再生情報解析（`Mp3GaplessInfo`）**：先頭連続 ID3v2（v2.2 / v2.3 / v2.4、Synchsafe、Footer、`iTunSMPB` コメント軽量抽出）、末尾 ID3v1 / ID3v1+ / APEv1-2 / Lyrics3v2 境界除外、第 1 フレーム Xing / Info / LAME Info Tag / Fraunhofer VBRI 解析（メタデータ専用フレームは音声出力および `BitReservoir` 蓄積から除外）を実装。デコーダ固有合成遅延 `MP3_DECODER_DELAY = 529` を自動補正し、`Mp3DecodeOptions::with_gapless_trim(bool)`（既定 `true`）で 1 サンプル単位のシームレスループ再生に対応。
+  - **3 環境 0 ULP 完全決定論 DSP ＆ サンプル精度シーク**：固定容量 `Mp3BitReservoir`（4096B）、ISO Table B.7 ハフマン復号（Big-values + `linbits` + Count1 A/B）、`dotrs::System::MathF` のみによる逆量子化・MS / Intensity Stereo（MPEG-1 & LSF）・Short / Mixed（8000 Hz 72 線境界含む）Reordering・Alias Reduction・36/12 点 IMDCT（Type 0..3 窓）・Table B.3 32 帯域ポリフェーズ合成をクリーンルーム実装。`seek_to_frame` はリザーバ事前充填＋直前 2 フレーム状態収束ウォームアップにより、通し復号と 0 ULP で完全一致。
+
+## 継承機能（v0.1.6：Phase C 第 7 弾）
 
 - **Ogg Vorbis I デコーダ ＆ ゲーム用ループタグ解析統合（`vorbis` / `codec-vorbis`）**
   - **Xiph.Org Vorbis I 仕様準拠ストリーミングデコーダ `VorbisDecoder`**：LSB-first `VorbisBitReader`、疎/密/Ordered カノニカルハフマン復号木（0/1 エントリ・完全木厳格検証）＆ VQ Lookup 1/2、Floor Type 0（Bark マップ＋LSP 余弦積）＆ Floor Type 1（近傍予測・Bresenham・256 段階逆 dB 表）、Residue Type 0/1/2（パケット途中 EOF 耐性付き）、Mapping Type 0 ＆ Square Polar 逆チャネル結合をクリーンルーム実装。
@@ -508,6 +515,27 @@ pub fn roundtrip_ogg_container(bos_opus_head: &[u8]) -> Result<usize, CodecError
         count = count.saturating_add(1);
     }
     Ok(count)
+}
+```
+
+### MP3 Layer III デコード・ギャップレス解析・0 ULP シーク例（v0.1.7）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    AudioDecoder, Mp3DecodeOptions, Mp3Decoder, SliceReader, decode_mp3_bytes_with_gapless,
+};
+
+pub fn decode_mp3_gapless_demo(mp3_bytes: &[u8]) -> Result<(u16, u16), dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let (_info, gapless, _pcm) = decode_mp3_bytes_with_gapless(mp3_bytes, true, &aq)?;
+    let opts = Mp3DecodeOptions::new().with_gapless_trim(true);
+    let mut dec = Mp3Decoder::open_with_options(SliceReader::new(mp3_bytes), &opts)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    let _ = dec
+        .seek_to_frame(0)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    Ok((gapless.encoder_delay, gapless.encoder_padding))
 }
 ```
 

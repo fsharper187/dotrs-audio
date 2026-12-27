@@ -45,6 +45,28 @@ pub use io::{
 };
 #[cfg(feature = "fs")]
 pub use io::{FileReader, FileWriter};
+#[cfg(feature = "mp3")]
+pub use mp3::{
+    ALIAS_C, COUNT1_A_HCOD, COUNT1_A_HLEN, COUNT1_A_LUT, GranuleInfo, HUFF_LINBITS, HUFF_TAB_INDEX,
+    HUFF_TABS, Id3v2SkipResult, ItunSmpbInfo, MP3_BIT_RESERVOIR_BYTES, MP3_DECODER_DELAY,
+    MP3_HEADER_BYTES, MPEG1_FRAME_SAMPLES, MPEG2_FRAME_SAMPLES, Mp3BitReader, Mp3BitReservoir,
+    Mp3ChannelMode, Mp3ChannelSynthState, Mp3DecodeOptions, Mp3DecodedAudio, Mp3Decoder,
+    Mp3FrameHeader, Mp3GaplessInfo, Mp3SideInfo, Mp3SynthTables, Mp3VbrHeaderKind, MpegVersion,
+    NR_OF_SFB_BLOCK, PRETAB, SFB_LONG_BOUNDS, SFB_SHORT_BOUNDS, SLEN1_MPEG1, SLEN2_MPEG1,
+    ScaleFactors, VbrTagParseResult, alias_cs_ca, apply_alias_reduction, apply_joint_stereo,
+    compute_frame_crc16, compute_region_bounds, decode_big_values_pair, decode_count1_quad,
+    decode_mp3_bytes_f32, decode_mp3_bytes_f32_with_gapless, decode_mp3_bytes_f64,
+    decode_mp3_bytes_i16, decode_mp3_bytes_i32, decode_scalefactors_lsf, decode_scalefactors_mpeg1,
+    decode_synchsafe_u32, find_first_sync_in_slice, find_trailing_tag_end,
+    hybrid_synthesize_channel, imdct_36_windowed, imdct_short_windowed, is_trailing_tag_prefix,
+    is_valid_id3v2_header, mixed_long_lines, mixed_long_sfb_count, mixed_long_subbands,
+    mpeg1_is_ratios, parse_side_info, parse_vbr_header_frame, polyphase_synth_step,
+    reorder_short_block, requantize_channel, requantize_sample, sample_rate_table_index,
+    sfb_long_table, sfb_short_table, skip_leading_id3v2, synth_window_d,
+    synthesize_granule_channel,
+};
+#[cfg(all(feature = "mp3", feature = "fs"))]
+pub use mp3::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
 #[cfg(feature = "ogg")]
 pub use ogg::{
     DEFAULT_OGG_MAX_PAGE_PAYLOAD_BYTES, DEFAULT_OGG_STREAM_SERIAL, OGG_CAPTURE_PATTERN,
@@ -122,12 +144,15 @@ pub mod flac;
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub mod g711;
 pub mod io;
+#[cfg(feature = "mp3")]
+pub mod mp3;
 #[cfg(feature = "ogg")]
 pub mod ogg;
 #[cfg(any(
     feature = "aiff",
     feature = "au",
     feature = "flac",
+    feature = "mp3",
     feature = "ogg",
     feature = "qoa",
     feature = "vorbis",

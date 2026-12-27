@@ -523,6 +523,24 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         "__vorbis_probe__.ogg",
         &aq,
     ));
+    let mp3_opts = dotrs_audio::codec::Mp3DecodeOptions::new()
+        .with_gapless_trim(true)
+        .with_quota(dotrs_audio::codec::CodecQuota::new());
+    let _ = black_box(dotrs_audio::codec::Mp3Decoder::open_with_options(
+        dotrs_audio::codec::SliceReader::new(&[]),
+        &mp3_opts,
+    ));
+    let _ = black_box(dotrs_audio::codec::decode_mp3_bytes_to_f32(&[], &aq));
+    let _ = black_box(dotrs_audio::codec::decode_mp3_bytes_with_gapless(
+        &[],
+        true,
+        &aq,
+    ));
+    let _ = black_box(dotrs_audio::codec::decode_mp3_file_with_gapless(
+        "__mp3_probe__.mp3",
+        true,
+        &aq,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

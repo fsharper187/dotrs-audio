@@ -23,6 +23,10 @@ use dotrs_audio_codec::{
     FlacEncodeOptions, FlacStreamInfo, decode_flac_bytes_f32, decode_flac_i32,
     encode_flac_bytes_f32, encode_flac_i32,
 };
+#[cfg(feature = "codec-mp3")]
+use dotrs_audio_codec::{
+    Mp3DecodeOptions, Mp3DecodedAudio, decode_mp3_bytes_f32, decode_mp3_bytes_f32_with_gapless,
+};
 #[cfg(feature = "codec-ogg")]
 use dotrs_audio_codec::{
     OggBosInfo, OggDemuxOptions, OggMuxOptions, OggPacket, demux_ogg_bytes, mux_ogg_bytes,
@@ -40,6 +44,8 @@ use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
 use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i32, write_flac_file_f32, write_flac_file_i32,
 };
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
@@ -496,6 +502,69 @@ pub fn decode_vorbis_file_with_loop(
     quota: &AudioQuota,
 ) -> Result<VorbisDecodedAudio<f32>, AudioError> {
     decode_vorbis_file_with_loop_path(path.as_path(), quota)
+}
+
+/// MP3 バイト列を `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(feature = "codec-mp3")]
+pub fn decode_mp3_bytes_to_f32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_mp3_bytes_f32(data, &cq).map_err(map_codec_error)
+}
+
+/// MP3 バイト列を `AudioQuota` 防御・ギャップレス情報付きで全フレーム `f32` へ復号します。
+#[cfg(feature = "codec-mp3")]
+pub fn decode_mp3_bytes_with_gapless(
+    data: &[u8],
+    gapless_trim: bool,
+    quota: &AudioQuota,
+) -> Result<Mp3DecodedAudio<f32>, AudioError> {
+    let opts = Mp3DecodeOptions::new()
+        .with_gapless_trim(gapless_trim)
+        .with_quota(quota_to_codec_quota(quota));
+    decode_mp3_bytes_f32_with_gapless(data, &opts).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+fn decode_mp3_file_to_f32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_mp3_file_f32(path, &cq).map_err(map_codec_error)
+}
+
+/// MP3 ファイルを `AudioQuota` 防御付きで全フレーム `f32` へ復号します。
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+pub fn decode_mp3_file_to_f32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    decode_mp3_file_to_f32_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+fn decode_mp3_file_with_gapless_path(
+    path: Path<'_>,
+    gapless_trim: bool,
+    quota: &AudioQuota,
+) -> Result<Mp3DecodedAudio<f32>, AudioError> {
+    let opts = Mp3DecodeOptions::new()
+        .with_gapless_trim(gapless_trim)
+        .with_quota(quota_to_codec_quota(quota));
+    decode_mp3_file_f32_with_gapless(path, &opts).map_err(map_codec_error)
+}
+
+/// MP3 ファイルを `AudioQuota` 防御・ギャップレス情報付きで全フレーム `f32` へ復号します。
+#[cfg(all(feature = "codec-mp3", feature = "fs"))]
+pub fn decode_mp3_file_with_gapless(
+    path: impl AsPath,
+    gapless_trim: bool,
+    quota: &AudioQuota,
+) -> Result<Mp3DecodedAudio<f32>, AudioError> {
+    decode_mp3_file_with_gapless_path(path.as_path(), gapless_trim, quota)
 }
 
 /// `AudioDecoder` からヒープ確保ゼロの固定長スタックチャンク経由で `AudioOutputStream` へ供給します。

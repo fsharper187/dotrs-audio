@@ -86,6 +86,28 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
 - **IETF RFC 9639 §10** (*FLAC-in-Ogg Mapping*):
   BOS identification header parsing (`\x7FFLAC`, major/minor version, header
   packet count, `fLaC`, and embedded 34-byte `STREAMINFO` attributes).
+- **ISO/IEC 11172-3 (MPEG-1 Audio Layer III), ISO/IEC 13818-3 (MPEG-2 LSF Layer
+  III), & MPEG-2.5 Extended Sample Rate Specification**:
+  Clean-room implementation of MP3 Layer III frame header parsing (all 9 sample
+  rates, CRC-16, 2-frame sync lock), fixed-capacity bit reservoir, MPEG-1 and
+  LSF side info / scalefactors (`scfsi`, 9-bit `scalefac_compress`, Intensity
+  Stereo right-channel partition rules), Annex B Table B.7 Huffman decoding
+  (Big-values with `linbits` and Count1 A/B), deterministic requantization,
+  Short/Mixed reordering (including 8 kHz 72-line mixed boundary), MS and
+  Intensity Stereo, Table B.9 alias reduction, 36/12-point IMDCT with Type
+  0..3 windows and overlap-add, frequency inversion, and 32-band polyphase
+  synthesis using Annex B Table B.3 window coefficients `D`. No GPL, LGPL,
+  AGPL, or MPL licensed decoder/encoder code was read, referenced, or copied.
+  - Note: The compact packed binary tree structure for Annex B Table B.7
+    Huffman tables and 16-bit scaled Table B.3 synthesis window numerators are
+    cross-verified against public-domain (CC0-1.0) standard table layouts.
+- **ID3v1 / ID3v1+ / ID3v2.2 / ID3v2.3 / ID3v2.4 (`iTunSMPB`), APEv1/v2,
+  Lyrics3v2, Xing / Info / LAME Info Tag, & Fraunhofer VBRI Public
+  Specifications**:
+  Clean-room header skipping, Synchsafe integer decoding, footer handling,
+  streaming `COMM` / `COM` `iTunSMPB` extraction, trailing tag boundary
+  exclusion, and VBR / gapless delay-padding metadata parsing (with standard
+  Layer III synthesis delay compensation of 529 frames).
 - **IETF RFC 9639** (*Free Lossless Audio Codec (FLAC)*, December 2024):
   Clean-room implementation of the FLAC stream marker (`fLaC`), metadata blocks
   (`STREAMINFO`, `SEEKTABLE`, `VORBIS_COMMENT`, `PADDING`), frame headers, CRC-8

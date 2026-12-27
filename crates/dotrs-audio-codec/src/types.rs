@@ -73,6 +73,7 @@ pub enum WaveSampleEncoding {
     LpcmI32Be,
     LpcmI32Le,
     LpcmU8,
+    Mp3,
     MsAdpcm,
     Qoa,
     Vorbis,
@@ -113,6 +114,7 @@ impl WaveSampleEncoding {
             | Self::IeeeFloat64Be
             | Self::Ima4Adpcm
             | Self::Flac
+            | Self::Mp3
             | Self::Qoa
             | Self::Vorbis => 0,
         }
@@ -128,6 +130,7 @@ impl WaveSampleEncoding {
             | Self::LpcmI32Be
             | Self::IeeeFloat32Le
             | Self::IeeeFloat32Be
+            | Self::Mp3
             | Self::Vorbis => 32,
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
             Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => 4,
@@ -173,6 +176,7 @@ impl WaveSampleEncoding {
             | Self::Ima4Adpcm
             | Self::MsAdpcm
             | Self::Flac
+            | Self::Mp3
             | Self::Qoa
             | Self::Vorbis => None,
         }
@@ -245,6 +249,7 @@ impl AiffSampleEncoding {
             WaveSampleEncoding::LpcmI32Le => Some(Self::LpcmI32Le),
             WaveSampleEncoding::LpcmU8 => Some(Self::LpcmU8),
             WaveSampleEncoding::Flac
+            | WaveSampleEncoding::Mp3
             | WaveSampleEncoding::IeeeFloat32Le
             | WaveSampleEncoding::IeeeFloat64Le
             | WaveSampleEncoding::ImaAdpcm

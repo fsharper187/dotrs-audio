@@ -16,6 +16,10 @@ mod test_codec_flac_enc_ext;
 mod test_codec_flac_ext;
 mod test_codec_flac_vectors;
 mod test_codec_foundation;
+mod test_codec_mp3_builder;
+mod test_codec_mp3_core;
+mod test_codec_mp3_dsp;
+mod test_codec_mp3_stream;
 mod test_codec_ogg;
 mod test_codec_ogg_seek;
 mod test_codec_qoa;
@@ -568,6 +572,46 @@ const TEST_CASES: &[(&str, TestFn)] = &[
     (
         "Vorbis 3 環境 0 ULP 完全一致ダイジェスト検証",
         test_codec_vorbis_stream::test_vorbis_three_env_zero_ulp_digests,
+    ),
+    (
+        "MP3 全 9 サンプルレート・モード・CRC-16 ヘッダ解析",
+        test_codec_mp3_core::test_mp3_headers_all_rates_modes_and_crc,
+    ),
+    (
+        "MP3 偽同期スキップ・2 フレームロック・異常系/クォータ防御",
+        test_codec_mp3_core::test_mp3_sync_lock_false_sync_and_errors,
+    ),
+    (
+        "MP3 ID3v2/v1/APEv2・iTunSMPB・Xing/Info/LAME/VBRI 解析",
+        test_codec_mp3_core::test_mp3_tags_id3_ape_xing_lame_and_vbri,
+    ),
+    (
+        "MP3 Table B.7 ハフマン木 Kraft 等式・往復復号検証",
+        test_codec_mp3_dsp::test_mp3_huffman_tables_kraft_and_roundtrip,
+    ),
+    (
+        "MP3 ビットリザーバ・MPEG-1/LSF スケールファクタ検証",
+        test_codec_mp3_dsp::test_mp3_reservoir_and_scalefactors,
+    ),
+    (
+        "MP3 逆量子化・MS/IS・Reorder・Alias・IMDCT・ポリフェーズ検証",
+        test_codec_mp3_dsp::test_mp3_requant_stereo_reorder_alias_imdct_polyphase,
+    ),
+    (
+        "MP3 E2E 合成ストリーム復号・ギャップレス・出力形式検証",
+        test_codec_mp3_stream::test_mp3_e2e_gapless_formats_and_energy,
+    ),
+    (
+        "MP3 サンプル精度シーク 0 ULP 完全一致検証",
+        test_codec_mp3_stream::test_mp3_seek_zero_ulp_exact,
+    ),
+    (
+        "MP3 自動判別・ファイル往復・Stream ブリッジ統合検証",
+        test_codec_mp3_stream::test_mp3_probe_file_and_stream_bridge,
+    ),
+    (
+        "MP3 3 環境 0 ULP 完全一致ダイジェスト検証",
+        test_codec_mp3_stream::test_mp3_three_env_zero_ulp_digests,
     ),
 ];
 
