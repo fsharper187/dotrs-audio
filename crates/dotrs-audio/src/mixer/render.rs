@@ -65,6 +65,14 @@ impl AudioMixer {
             MixerCommand::SetPaused { paused } => self.set_paused(paused),
             MixerCommand::SetLimiterEnabled { enabled } => self.set_limiter_enabled(enabled),
             MixerCommand::SetSoftClipMode { mode } => self.set_soft_clip_mode(mode),
+            MixerCommand::SetBgmTempoScale { scale } => self.set_bgm_tempo_scale(scale),
+            MixerCommand::PauseBgmSequencer => self.pause_bgm_sequencer(),
+            MixerCommand::ResumeBgmSequencer => self.resume_bgm_sequencer(),
+            MixerCommand::RestartBgmSequencer => self.restart_bgm_sequencer(),
+            MixerCommand::StopBgmSequencer => self.stop_bgm_sequencer(),
+            MixerCommand::SetBgmTrackMuted { track_index, muted } => {
+                self.set_bgm_track_muted(track_index as usize, muted);
+            }
         }
     }
 
@@ -122,6 +130,19 @@ impl AudioMixer {
         ];
 
         self.sync_chiptune_duck_mask();
+
+        if self.bgm_seq.is_active() {
+            let (sl, sr) = self
+                .bgm_seq
+                .render_one_stereo_frame(self.chiptune_applied_duck);
+            let b_idx = crate::mixer::bus::MixerBus::Bgm.index();
+            if let Some(dl) = bus_l.get_mut(b_idx) {
+                *dl += sl;
+            }
+            if let Some(dr) = bus_r.get_mut(b_idx) {
+                *dr += sr;
+            }
+        }
 
         if self.chiptune_cfg.enabled {
             let mut chip_frame = [0.0f32; 2];

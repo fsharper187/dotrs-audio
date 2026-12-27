@@ -7,12 +7,15 @@ use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
     ActiveBackend, AudioMixer, AudioMixerOptions, AudioOutputOptions, AudioOutputStream,
-    AudioQuota, BiquadConfig, BiquadFilter, ChiptuneChannelMask, ChiptuneSynth, GateLength,
-    GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, MixerBus, Note, OutputTarget, PcmClip,
-    Pitch, SfxArchetype, SfxGenerator, SoftClipMode, VoicePlayParams, encode_mixer_wav_pcm16,
-    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16, is_alsa_output_implemented,
-    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
-    write_mixer_wav_f32_file, write_sfx_wav_f32_file, write_synth_wav_f32_file, write_wav_f32_file,
+    AudioQuota, BiquadConfig, BiquadFilter, ChiptuneChannelMask, ChiptuneSequencer, ChiptuneSynth,
+    GateLength, GeneralSynth, LinuxBackendPolicy, LinuxOutputOptions, MixerBus, Note, OutputTarget,
+    PcmClip, Pitch, SequencerLoopMode, SequencerQuota, SfxArchetype, SfxGenerator, SoftClipMode,
+    SynthSequencer, VoicePlayParams, encode_mixer_wav_pcm16, encode_mml_wav_pcm16,
+    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16,
+    fill_stream_from_chiptune_sequencer, is_alsa_output_implemented, is_native_output_implemented,
+    is_pulse_output_implemented, is_wasapi_output_implemented, parse_mml_song_with_quota,
+    write_mixer_wav_f32_file, write_mml_wav_f32_file, write_sfx_wav_f32_file,
+    write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -142,7 +145,39 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
             4,
             &quota,
         ));
+        let _ = black_box(mixer.play_bgm_mml("P1: t140 @d1 c8 e8 g8", SequencerLoopMode::Infinite));
+        let _ = black_box(tx.send_set_bgm_tempo_scale(1.25f32));
     }
+    let mml_probe = "P1: t150 @d2 c8 e8 g8";
+    let seq_quota = SequencerQuota::new();
+    let quota = AudioQuota::new();
+    let _ = black_box(parse_mml_song_with_quota(mml_probe, &quota));
+    if let Ok(mut cseq) = ChiptuneSequencer::create_from_mml(
+        mml_probe,
+        44_100,
+        SequencerLoopMode::Infinite,
+        &seq_quota,
+    ) {
+        if let Ok(mut sstream) = AudioOutputStream::create(&opts) {
+            let _ = black_box(fill_stream_from_chiptune_sequencer(&mut cseq, &mut sstream));
+            sstream.close();
+        }
+    }
+    let _ = black_box(SynthSequencer::create_from_mml(
+        "S1: t140 @w3 c8 e8 g8",
+        44_100,
+        SequencerLoopMode::Infinite,
+        &seq_quota,
+    ));
+    let _ = black_box(encode_mml_wav_pcm16(mml_probe, 44_100, 2, 16, &quota));
+    let _ = black_box(write_mml_wav_f32_file(
+        "__mml_probe__.wav",
+        mml_probe,
+        44_100,
+        2,
+        16,
+        &quota,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

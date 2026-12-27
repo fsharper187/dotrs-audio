@@ -28,6 +28,12 @@ const OP_STOP_ALL: u64 = 13;
 const OP_SET_PAUSED: u64 = 14;
 const OP_SET_LIMITER_ENABLED: u64 = 15;
 const OP_SET_SOFT_CLIP_MODE: u64 = 16;
+const OP_SET_BGM_TEMPO_SCALE: u64 = 17;
+const OP_PAUSE_BGM_SEQ: u64 = 18;
+const OP_RESUME_BGM_SEQ: u64 = 19;
+const OP_RESTART_BGM_SEQ: u64 = 20;
+const OP_STOP_BGM_SEQ: u64 = 21;
+const OP_SET_BGM_TRACK_MUTED: u64 = 22;
 
 const fn archetype_to_u8(archetype: SfxArchetype) -> u8 {
     match archetype {
@@ -149,6 +155,17 @@ pub enum MixerCommand {
     SetSoftClipMode {
         mode: SoftClipMode,
     },
+    SetBgmTempoScale {
+        scale: f32,
+    },
+    PauseBgmSequencer,
+    ResumeBgmSequencer,
+    RestartBgmSequencer,
+    StopBgmSequencer,
+    SetBgmTrackMuted {
+        track_index: u8,
+        muted: bool,
+    },
 }
 
 impl MixerCommand {
@@ -259,6 +276,19 @@ impl MixerCommand {
             Self::SetSoftClipMode { mode } => {
                 [OP_SET_SOFT_CLIP_MODE << 56, mode.to_u8() as u64, 0, 0]
             }
+            Self::SetBgmTempoScale { scale } => {
+                [OP_SET_BGM_TEMPO_SCALE << 56, scale.to_bits() as u64, 0, 0]
+            }
+            Self::PauseBgmSequencer => [OP_PAUSE_BGM_SEQ << 56, 0, 0, 0],
+            Self::ResumeBgmSequencer => [OP_RESUME_BGM_SEQ << 56, 0, 0, 0],
+            Self::RestartBgmSequencer => [OP_RESTART_BGM_SEQ << 56, 0, 0, 0],
+            Self::StopBgmSequencer => [OP_STOP_BGM_SEQ << 56, 0, 0, 0],
+            Self::SetBgmTrackMuted { track_index, muted } => [
+                (OP_SET_BGM_TRACK_MUTED << 56) | (track_index as u64),
+                if muted { 1 } else { 0 },
+                0,
+                0,
+            ],
         }
     }
 
@@ -334,6 +364,17 @@ impl MixerCommand {
             OP_SET_LIMITER_ENABLED => Some(Self::SetLimiterEnabled { enabled: w1 != 0 }),
             OP_SET_SOFT_CLIP_MODE => Some(Self::SetSoftClipMode {
                 mode: SoftClipMode::from_u8(w1 as u8)?,
+            }),
+            OP_SET_BGM_TEMPO_SCALE => Some(Self::SetBgmTempoScale {
+                scale: f32::from_bits(w1 as u32),
+            }),
+            OP_PAUSE_BGM_SEQ => Some(Self::PauseBgmSequencer),
+            OP_RESUME_BGM_SEQ => Some(Self::ResumeBgmSequencer),
+            OP_RESTART_BGM_SEQ => Some(Self::RestartBgmSequencer),
+            OP_STOP_BGM_SEQ => Some(Self::StopBgmSequencer),
+            OP_SET_BGM_TRACK_MUTED => Some(Self::SetBgmTrackMuted {
+                track_index: (w0 & 0xFF) as u8,
+                muted: w1 != 0,
             }),
             _ => None,
         }
@@ -592,6 +633,40 @@ impl MixerCommandSender {
     /// ソフトクリッパ動作モードの変更を要求します。
     pub fn set_soft_clip_mode(&mut self, mode: SoftClipMode) -> Result<(), AudioError> {
         self.send(MixerCommand::SetSoftClipMode { mode })
+    }
+
+    /// BGM シーケンサのリアルタイムテンポ倍率変更を要求します。
+    pub fn send_set_bgm_tempo_scale(&mut self, scale: f32) -> Result<(), AudioError> {
+        self.send(MixerCommand::SetBgmTempoScale { scale })
+    }
+
+    /// BGM シーケンサの一時停止を要求します。
+    pub fn send_pause_bgm_sequencer(&mut self) -> Result<(), AudioError> {
+        self.send(MixerCommand::PauseBgmSequencer)
+    }
+
+    /// BGM シーケンサの再開を要求します。
+    pub fn send_resume_bgm_sequencer(&mut self) -> Result<(), AudioError> {
+        self.send(MixerCommand::ResumeBgmSequencer)
+    }
+
+    /// BGM シーケンサの先頭からの再起動を要求します。
+    pub fn send_restart_bgm_sequencer(&mut self) -> Result<(), AudioError> {
+        self.send(MixerCommand::RestartBgmSequencer)
+    }
+
+    /// BGM シーケンサの停止を要求します。
+    pub fn send_stop_bgm_sequencer(&mut self) -> Result<(), AudioError> {
+        self.send(MixerCommand::StopBgmSequencer)
+    }
+
+    /// BGM シーケンサ内のトラックミュート切替を要求します。
+    pub fn send_set_bgm_track_muted(
+        &mut self,
+        track_index: u8,
+        muted: bool,
+    ) -> Result<(), AudioError> {
+        self.send(MixerCommand::SetBgmTrackMuted { track_index, muted })
     }
 
     /// コマンド容量を返します。

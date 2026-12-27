@@ -12,6 +12,11 @@ pub struct AudioQuota {
     max_mixer_clips: usize,
     max_clip_samples: usize,
     max_mixer_command_capacity: usize,
+    max_mml_source_bytes: usize,
+    max_sequencer_tracks: usize,
+    max_events_per_track: usize,
+    max_mml_loop_depth: usize,
+    max_mml_loop_iterations: u32,
 }
 
 impl Default for AudioQuota {
@@ -33,6 +38,11 @@ impl AudioQuota {
             max_mixer_clips: 1_024,
             max_clip_samples: 33_554_432,
             max_mixer_command_capacity: 16_384,
+            max_mml_source_bytes: 262_144,
+            max_sequencer_tracks: 16,
+            max_events_per_track: 65_536,
+            max_mml_loop_depth: 8,
+            max_mml_loop_iterations: 256,
         }
     }
 
@@ -93,6 +103,36 @@ impl AudioQuota {
         self
     }
 
+    /// MML ソースの最大バイト数を設定します。
+    pub const fn with_max_mml_source_bytes(mut self, max_mml_source_bytes: usize) -> Self {
+        self.max_mml_source_bytes = max_mml_source_bytes;
+        self
+    }
+
+    /// シーケンサの最大トラック数を設定します。
+    pub const fn with_max_sequencer_tracks(mut self, max_sequencer_tracks: usize) -> Self {
+        self.max_sequencer_tracks = max_sequencer_tracks;
+        self
+    }
+
+    /// 単一トラックあたりの最大イベント数を設定します。
+    pub const fn with_max_events_per_track(mut self, max_events_per_track: usize) -> Self {
+        self.max_events_per_track = max_events_per_track;
+        self
+    }
+
+    /// MML リピート構文の最大ネスト深さを設定します。
+    pub const fn with_max_mml_loop_depth(mut self, max_mml_loop_depth: usize) -> Self {
+        self.max_mml_loop_depth = max_mml_loop_depth;
+        self
+    }
+
+    /// 単一 MML リピート構文の最大反復回数を設定します。
+    pub const fn with_max_mml_loop_iterations(mut self, max_mml_loop_iterations: u32) -> Self {
+        self.max_mml_loop_iterations = max_mml_loop_iterations;
+        self
+    }
+
     /// 最大サンプルレート（Hz）を返します。
     pub const fn max_sample_rate(&self) -> u32 {
         self.max_sample_rate
@@ -136,6 +176,31 @@ impl AudioQuota {
     /// ミキサーコマンドキューの最大容量を返します。
     pub const fn max_mixer_command_capacity(&self) -> usize {
         self.max_mixer_command_capacity
+    }
+
+    /// MML ソースの最大バイト数を返します。
+    pub const fn max_mml_source_bytes(&self) -> usize {
+        self.max_mml_source_bytes
+    }
+
+    /// シーケンサの最大トラック数を返します。
+    pub const fn max_sequencer_tracks(&self) -> usize {
+        self.max_sequencer_tracks
+    }
+
+    /// 単一トラックあたりの最大イベント数を返します。
+    pub const fn max_events_per_track(&self) -> usize {
+        self.max_events_per_track
+    }
+
+    /// MML リピート構文の最大ネスト深さを返します。
+    pub const fn max_mml_loop_depth(&self) -> usize {
+        self.max_mml_loop_depth
+    }
+
+    /// 単一 MML リピート構文の最大反復回数を返します。
+    pub const fn max_mml_loop_iterations(&self) -> u32 {
+        self.max_mml_loop_iterations
     }
 
     /// サンプルレートが妥当かつクォータ以内かを検証します。
@@ -262,6 +327,67 @@ impl AudioQuota {
             return Err(AudioError::new(
                 AudioErrorKind::QuotaExceeded,
                 "ミキサーコマンドキュー容量がクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// MML ソースバイト数がクォータ以内かを検証します。
+    pub const fn validate_mml_source_bytes(&self, bytes: usize) -> Result<(), AudioError> {
+        if bytes > self.max_mml_source_bytes {
+            return Err(AudioError::new(
+                AudioErrorKind::SequencerLimitExceeded,
+                "MML ソースサイズがクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// シーケンサのトラック数がクォータ以内かを検証します。
+    pub const fn validate_sequencer_tracks(&self, tracks: usize) -> Result<(), AudioError> {
+        if tracks > self.max_sequencer_tracks {
+            return Err(AudioError::new(
+                AudioErrorKind::SequencerLimitExceeded,
+                "シーケンサのトラック数がクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// 単一トラックのイベント数がクォータ以内かを検証します。
+    pub const fn validate_events_per_track(&self, events: usize) -> Result<(), AudioError> {
+        if events > self.max_events_per_track {
+            return Err(AudioError::new(
+                AudioErrorKind::SequencerLimitExceeded,
+                "トラックあたりのイベント数がクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// MML リピートネスト深さがクォータ以内かを検証します。
+    pub const fn validate_mml_loop_depth(&self, depth: usize) -> Result<(), AudioError> {
+        if depth > self.max_mml_loop_depth {
+            return Err(AudioError::new(
+                AudioErrorKind::SequencerLimitExceeded,
+                "MML リピートのネスト深さがクォータ上限を超過しました",
+            ));
+        }
+        Ok(())
+    }
+
+    /// MML リピート反復回数がクォータ以内かを検証します。
+    pub const fn validate_mml_loop_iterations(&self, iterations: u32) -> Result<(), AudioError> {
+        if iterations == 0 {
+            return Err(AudioError::new(
+                AudioErrorKind::MmlSyntaxError,
+                "MML リピート回数は 1 以上である必要があります",
+            ));
+        }
+        if iterations > self.max_mml_loop_iterations {
+            return Err(AudioError::new(
+                AudioErrorKind::SequencerLimitExceeded,
+                "MML リピート回数がクォータ上限を超過しました",
             ));
         }
         Ok(())

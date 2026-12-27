@@ -1,8 +1,16 @@
-# dotrs-audio (v0.0.7)
+# dotrs-audio (v0.0.8)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.7）
+## 主な特徴（v0.0.8）
+
+- **アセットレス BGM 用 MML パーサ・コンパイラ ＆ マルチトラック・シーケンサ（`dotrs_audio_synth::seq` / `dotrs_audio::sequencer`）**
+  - `&[u8]` カーソル走査（範囲スライス・直接添字ゼロ、UTF-8 安全・行/列診断付き）・非再帰リピート展開（`[ ... : ... ]N`）による決定論的 MML コンパイラと、同一中間表現 `SongScore` を共有する `SongBuilder` / `TrackBuilder` API。
+  - **5ch `ChiptuneSequencer` ＆ 最大 8ch 汎用 `SynthSequencer`**：Q32.32 固定小数点 tick 進行、`dotrs::System::MathF` による 3 環境 0 ULP 決定論変調（`@arp` / `@vib` / `@slide` / `@dt`）、`$` マスターループ終端自動整列、発音中音高不変のリアルタイム `tempo_scale`（`0.25x〜4.0x`）。
+  - **`AudioMixer` BGM 統合**：`play_bgm_mml` / `play_bgm_score` による `MixerBus::Bgm` 直接再生、SE の `ChiptuneChannelMask` 非破壊自動ダッキング連動、Lock-Free SPSC コマンド（`SetBgmTempoScale`, `SetBgmTrackMuted`, `Pause/Resume/Restart/StopBgmSequencer`）。
+  - **`AudioOutputStream` 直結送出 ＆ オフライン `.wav` 書き出し**：`fill_stream_from_chiptune_sequencer` / `fill_stream_from_synth_sequencer`、`encode_mml_wav_*` / `write_mml_wav_*_file`。
+
+## 継承機能（v0.0.1〜v0.0.7）
 
 - **高水準リアルタイムゲームミキサー `AudioMixer`（`dotrs_audio::mixer`）**
   - **4 バス構成**（`MixerBus::{Master, Bgm, Sfx, Ui}`）によるバス別ゲイン・パン（`dotrs::System::MathF` による 3 環境 0 ULP 定電力パン／線形パン）・ミュート・ピッチ倍率制御、およびクリックノイズを防ぐフレーム単位の線形スムージング。
@@ -110,6 +118,32 @@ pub fn render_chiptune_demo() -> Result<alloc::vec::Vec<u8>, AudioError> {
 
     let quota = AudioQuota::new();
     encode_synth_wav_pcm16(&mut synth, 4_410, &quota)
+}
+```
+
+### アセットレス MML BGM ＋ SE 自動ダッキング例（v0.0.8）
+
+```rust
+use dotrs_audio::{
+    AudioError, AudioMixer, AudioMixerOptions, ChiptuneChannelMask, MixerBus, SequencerLoopMode,
+    SfxArchetype, VoicePlayParams,
+};
+
+pub fn render_bgm_with_ducking() -> Result<[f32; 512], AudioError> {
+    let mut mixer = AudioMixer::create(&AudioMixerOptions::new().with_sample_rate(48_000))?;
+    let bgm = "P1: t150 @d1 v12 o5 l8 c $ e g > c < g\nP2: @d2 v10 o4 l4 c $ g";
+    mixer.play_bgm_mml(bgm, SequencerLoopMode::Infinite)?;
+    mixer.set_bgm_tempo_scale(1.15f32);
+    let _ = mixer.play_archetype_sfx(
+        SfxArchetype::Chime,
+        0x2026_0008,
+        VoicePlayParams::new()
+            .with_bus(MixerBus::Sfx)
+            .with_chiptune_duck(ChiptuneChannelMask::PULSE2),
+    );
+    let mut out = [0.0f32; 512];
+    let _ = mixer.render_interleaved(&mut out)?;
+    Ok(out)
 }
 ```
 

@@ -5,6 +5,7 @@ use dotrs_audio_synth::{
     SynthVoice,
 };
 
+use crate::mixer::bgm_seq::BgmSequencerSlot;
 use crate::mixer::bus::{
     BusConfig, BusState, MixerBus, PanLaw, clamp_bus_gain_f32, clamp_pan_f32, clamp_pitch_scale_f32,
 };
@@ -51,7 +52,7 @@ impl IntegratedBgmSlot {
 pub struct AudioMixer {
     pub(super) sample_rate: u32,
     pub(super) channels: u16,
-    quota: AudioQuota,
+    pub(super) quota: AudioQuota,
     steal_policy: VoiceStealPolicy,
     pub(super) pan_law: PanLaw,
     pub(super) buses: [BusState; 4],
@@ -64,6 +65,7 @@ pub struct AudioMixer {
     pub(super) chiptune_cfg: IntegratedBgmSlot,
     pub(super) chiptune_base_duck: ChiptuneChannelMask,
     pub(super) chiptune_applied_duck: ChiptuneChannelMask,
+    pub(super) bgm_seq: BgmSequencerSlot,
     pub(super) general_synth: GeneralSynth,
     pub(super) general_cfg: IntegratedBgmSlot,
     pub(super) limiter: MasterLimiter,
@@ -141,6 +143,7 @@ impl AudioMixer {
             chiptune_cfg: IntegratedBgmSlot::new(options.chiptune_enabled()),
             chiptune_base_duck: ChiptuneChannelMask::NONE,
             chiptune_applied_duck: ChiptuneChannelMask::NONE,
+            bgm_seq: BgmSequencerSlot::new(),
             general_synth,
             general_cfg: IntegratedBgmSlot::new(options.general_synth_enabled()),
             limiter: MasterLimiter::new(options.limiter(), options.sample_rate()),

@@ -5,7 +5,7 @@ use dotrs_audio_core::{
     AudioError, AudioErrorKind, AudioQuota, encode_wav_f32, encode_wav_pcm16_from_f32,
 };
 use dotrs_audio_synth::{
-    SynthError, SynthErrorKind, SynthPatch, SynthSource, render_sfx_interleaved,
+    MmlParseError, SynthError, SynthErrorKind, SynthPatch, SynthSource, render_sfx_interleaved,
 };
 
 const WAVE_FORMAT_PCM: u16 = 0x0001;
@@ -30,6 +30,22 @@ impl IntoAudioError for SynthError {
     }
 }
 
+impl IntoAudioError for MmlParseError {
+    fn into_audio_error(self) -> AudioError {
+        map_mml_error(self)
+    }
+}
+
+/// `MmlParseError` を元の日本語メッセージを保持したまま `AudioError` へ変換します。
+pub const fn map_mml_error(err: MmlParseError) -> AudioError {
+    let kind = if err.is_limit_exceeded() {
+        AudioErrorKind::SequencerLimitExceeded
+    } else {
+        AudioErrorKind::MmlSyntaxError
+    };
+    AudioError::new(kind, err.kind().default_message())
+}
+
 /// `SynthError` を元の日本語メッセージを保持したまま `AudioError` へ変換します。
 pub const fn map_synth_error(err: SynthError) -> AudioError {
     let kind = match err.kind() {
@@ -40,6 +56,8 @@ pub const fn map_synth_error(err: SynthError) -> AudioError {
         SynthErrorKind::InvalidNote => AudioErrorKind::InvalidNote,
         SynthErrorKind::InvalidParameter => AudioErrorKind::InvalidParameter,
         SynthErrorKind::InvalidSampleRate => AudioErrorKind::InvalidSampleRate,
+        SynthErrorKind::MmlSyntaxError => AudioErrorKind::MmlSyntaxError,
+        SynthErrorKind::SequencerLimitExceeded => AudioErrorKind::SequencerLimitExceeded,
     };
     AudioError::new(kind, err.message())
 }

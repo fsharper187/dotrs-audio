@@ -15,6 +15,8 @@ pub enum SynthErrorKind {
     InvalidNote,
     InvalidParameter,
     InvalidSampleRate,
+    MmlSyntaxError,
+    SequencerLimitExceeded,
 }
 
 impl SynthErrorKind {
@@ -30,6 +32,8 @@ impl SynthErrorKind {
             Self::InvalidSampleRate => {
                 "サンプルレートは 8,000〜384,000 Hz の範囲で指定してください"
             }
+            Self::MmlSyntaxError => "MML 構文解析エラーが発生しました",
+            Self::SequencerLimitExceeded => "シーケンサの上限設定を超過しました",
         }
     }
 }

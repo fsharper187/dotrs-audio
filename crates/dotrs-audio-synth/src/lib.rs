@@ -18,6 +18,12 @@ pub use osc_triangle::TriangleVoice;
 pub use oscillator::{SynthOscillator, SynthWaveform};
 pub use patch::{FilterSweepConfig, ModulationConfig, SynthPatch};
 pub use pitch::{Note, NoteName, Pitch, midi_cents_to_hz, midi_to_hz};
+pub use seq::{
+    ChiptuneSequencer, CompiledTrack, DEFAULT_BPM, DEFAULT_PPQN, MAX_BPM, MAX_PPQN,
+    MAX_SYNTH_SEQ_SLOTS, MIN_BPM, MIN_PPQN, MmlErrorKind, MmlParseError, NotePitch, SeqEvent,
+    SequencerLoopMode, SequencerQuota, SequencerState, SongBuilder, SongScore, SynthSequencer,
+    TimedEvent, TrackBuilder, TrackTarget, parse_mml_song, parse_mml_track,
+};
 pub use sfx::{
     MAX_SFX_RENDER_FRAMES, SfxArchetype, SfxGenerator, SfxPatchBuilder, render_sfx_interleaved,
     render_sfx_mono,
@@ -37,5 +43,6 @@ pub mod osc_triangle;
 pub mod oscillator;
 pub mod patch;
 pub mod pitch;
+pub mod seq;
 pub mod sfx;
 pub mod voice;

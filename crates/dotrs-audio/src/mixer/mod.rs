@@ -9,6 +9,7 @@ pub use wav_export::{encode_mixer_wav_f32, encode_mixer_wav_pcm16};
 #[cfg(feature = "fs")]
 pub use wav_export::{write_mixer_wav_f32_file, write_mixer_wav_pcm16_file};
 
+pub mod bgm_seq;
 pub mod bus;
 pub mod clip;
 pub mod command;

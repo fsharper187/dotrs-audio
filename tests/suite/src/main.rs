@@ -8,10 +8,12 @@ extern crate alloc;
 mod test_alsa;
 mod test_mixer_core;
 mod test_mixer_stream;
+mod test_mml_sequencer;
 mod test_options;
 mod test_pulse;
 mod test_ring;
 mod test_safety_stream;
+mod test_sequencer_mixer;
 mod test_sfx_general;
 mod test_synth_dsp;
 mod test_synth_stream;
@@ -303,6 +305,54 @@ fn suite_main() -> i32 {
     run_case(
         "AudioMixer 複合ステレオレンダリング 3 環境 0 ULP ダイジェスト一致",
         test_mixer_stream::test_mixer_composite_zero_ulp_digest,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "MML 文法・連符・脱出/ネストリピート・5ch整列・SongBuilder一致",
+        test_mml_sequencer::test_mml_grammar_tuplets_repeats_and_builder,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "MML 構文エラー行/列診断・SequencerQuota 全 5 上限防御",
+        test_mml_sequencer::test_mml_errors_and_quota_defense,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "シーケンサ マスターループ・tempo_scale・分割不変・SynthSequencer",
+        test_mml_sequencer::test_sequencer_loop_tempo_scale_and_synth_seq,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "ChiptuneSequencer 5ch 複合 MML 3 環境 0 ULP ダイジェスト一致",
+        test_mml_sequencer::test_chiptune_sequencer_zero_ulp_digest,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer BGM MML シーケンサ・SE ダッキング同期復帰",
+        test_sequencer_mixer::test_mixer_bgm_sequencer_and_se_ducking,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer BGM SPSC コマンド並行送信・停止反映",
+        test_sequencer_mixer::test_mixer_bgm_spsc_commands_multithread,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "シーケンサ ストリームリサンプル送出・MML WAV 往復・一時削除",
+        test_sequencer_mixer::test_sequencer_stream_resample_and_mml_wav,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AudioMixer BGM シーケンサ複合出力 3 環境 0 ULP ダイジェスト一致",
+        test_sequencer_mixer::test_mixer_bgm_sequencer_zero_ulp_digest,
         &mut passed,
         &mut failed,
     );
