@@ -8,6 +8,10 @@ extern crate alloc;
 mod test_alsa;
 mod test_capture;
 mod test_capture_safety;
+mod test_codec_foundation;
+mod test_codec_rf64_w64;
+mod test_codec_wav_comp;
+mod test_codec_wav_pcm;
 mod test_devices;
 mod test_exclusive;
 mod test_linux_capture;
@@ -492,6 +496,72 @@ fn suite_main() -> i32 {
     run_case(
         "WASAPI 排他モード実機プローブ（出力・共有退避・Loopback 拒否）",
         test_exclusive::test_windows_exclusive_live_probe,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "コーデック基盤: 全15コンテナマジック判別・未実装コンテナ安全拒否",
+        test_codec_foundation::test_probe_all_magic_bytes_and_unsupported,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "コーデック基盤: 悪意ヘッダ・巨大サイズ偽装・チャンク洪水クォータ防御",
+        test_codec_foundation::test_codec_quota_malicious_headers,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV 非圧縮4形式 (U8/I16/I24/I32) 0-bit 完全往復",
+        test_codec_wav_pcm::test_wav_lpcm_4formats_bit_exact_roundtrip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV IEEE Float 32/64-bit 0 ULP 完全往復・サニタイズ",
+        test_codec_wav_pcm::test_wav_float32_float64_and_sanitize,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WAV WAVEFORMATEXTENSIBLE 5.1ch 24-in-32 ＆ 奇数長 data 境界整合",
+        test_codec_wav_pcm::test_wav_extensible_51ch_and_odd_padding,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "G.711 A-law/mu-law 全256コード恒等往復・WAV ストリーミング検証",
+        test_codec_wav_comp::test_g711_all_codes_and_wav_roundtrip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "IMA ADPCM / MS ADPCM マルチブロック往復・fact 端数トリム・3環境ダイジェスト",
+        test_codec_wav_comp::test_adpcm_ima_and_ms_multiblock_roundtrip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "全符号化形式 サンプルフレーム精度シーク（ADPCM ブロック途中含む）",
+        test_codec_wav_comp::test_sample_accurate_seek_all_encodings,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Wave64 / RF64 / BW64 双方向往復・8B境界パディング・64-bit fact",
+        test_codec_rf64_w64::test_wave64_rf64_and_bw64_roundtrip,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "AutoRf64 4GiB 未満確定・仮想 5GB 超 RF64+ds64 自動昇格・固定 Wav 拒否",
+        test_codec_rf64_w64::test_auto_rf64_below_and_above_4gib_virtual,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "Wave64 実ファイル往復・TempDirectory 削除・ChiptuneSynth->Stream 統合",
+        test_codec_rf64_w64::test_file_roundtrip_and_stage2_synth_pipeline,
         &mut passed,
         &mut failed,
     );

@@ -72,6 +72,10 @@ pub use synth_bridge::{
 };
 
 pub mod capture;
+#[cfg(feature = "codec")]
+pub mod codec;
+#[cfg(feature = "codec")]
+pub mod codec_bridge;
 pub mod devices;
 pub mod mixer;
 pub mod sequencer;

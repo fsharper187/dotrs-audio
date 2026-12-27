@@ -1,15 +1,19 @@
 [package]
 name = "dotrs-audio"
-version = "0.0.12"
+version = "0.1.0"
 edition = "2024"
 license-file = "../../LICENSE"
 
 [features]
-default = ["fs"]
-fs = ["dotrs/fs", "dotrs-audio-core/fs"]
+default = ["fs", "all-codecs", "codec-wav"]
+all-codecs = ["codec-wav", "dotrs-audio-codec/all-codecs"]
+codec = ["dep:dotrs-audio-codec"]
+codec-wav = ["codec", "dotrs-audio-codec/wav"]
+fs = ["dotrs/fs", "dotrs-audio-core/fs", "dotrs-audio-codec?/fs"]
 
 [dependencies]
 dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false }
+dotrs-audio-codec = { path = "../dotrs-audio-codec", optional = true, default-features = false }
 dotrs-audio-core = { path = "../dotrs-audio-core", default-features = false }
 dotrs-audio-pal = { path = "../dotrs-audio-pal", default-features = false }
 dotrs-audio-synth = { path = "../dotrs-audio-synth", default-features = false }

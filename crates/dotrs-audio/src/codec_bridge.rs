@@ -1,0 +1,184 @@
+use alloc::vec::Vec;
+#[cfg(feature = "fs")]
+use dotrs::System::IO::{AsPath, Path};
+#[cfg(feature = "fs")]
+use dotrs_audio_codec::decode_file_to_f32;
+#[cfg(all(feature = "codec-wav", feature = "fs"))]
+use dotrs_audio_codec::write_wav_file_f32;
+use dotrs_audio_codec::{
+    AudioDecoder, AudioStreamInfo, CodecError, CodecErrorKind, CodecQuota, decode_bytes_to_f32,
+};
+#[cfg(feature = "codec-wav")]
+use dotrs_audio_codec::{WavEncodeOptions, encode_wav_bytes_f32};
+use dotrs_audio_core::{AudioError, AudioErrorKind, AudioQuota};
+
+use crate::stream::AudioOutputStream;
+use crate::synth_bridge::IntoAudioError;
+
+const PUMP_DECODER_STACK_SAMPLES: usize = 512;
+
+impl IntoAudioError for CodecError {
+    fn into_audio_error(self) -> AudioError {
+        map_codec_error(self)
+    }
+}
+
+/// `CodecError` を日本語メッセージを保持したまま `AudioError` へ変換します。
+pub const fn map_codec_error(err: CodecError) -> AudioError {
+    let kind = match err.kind() {
+        CodecErrorKind::ArithmeticOverflow | CodecErrorKind::ContainerSizeOverflow => {
+            AudioErrorKind::ArithmeticOverflow
+        }
+        CodecErrorKind::InvalidBitsPerSample
+        | CodecErrorKind::InvalidBlockAlign
+        | CodecErrorKind::InvalidParameter
+        | CodecErrorKind::SeekOutOfRange
+        | CodecErrorKind::SeekUnsupported
+        | CodecErrorKind::AlreadyFinalized
+        | CodecErrorKind::NotFinalized => AudioErrorKind::InvalidParameter,
+        CodecErrorKind::InvalidChannelCount => AudioErrorKind::InvalidChannelCount,
+        CodecErrorKind::InvalidDataLength => AudioErrorKind::InvalidDataLength,
+        CodecErrorKind::InvalidSampleRate => AudioErrorKind::InvalidSampleRate,
+        CodecErrorKind::IoError | CodecErrorKind::UnexpectedEof => AudioErrorKind::IoError,
+        CodecErrorKind::QuotaExceeded => AudioErrorKind::QuotaExceeded,
+        CodecErrorKind::InvalidMagic
+        | CodecErrorKind::CorruptHeader
+        | CodecErrorKind::CorruptData
+        | CodecErrorKind::UnsupportedContainer
+        | CodecErrorKind::UnsupportedEncoding => AudioErrorKind::UnsupportedFormat,
+    };
+    AudioError::new(kind, err.message())
+}
+
+/// `AudioQuota` の上限設定を `CodecQuota` へ変換します。
+pub const fn quota_to_codec_quota(quota: &AudioQuota) -> CodecQuota {
+    CodecQuota::new()
+        .with_max_sample_rate(quota.max_sample_rate())
+        .with_max_channels(quota.max_channels())
+        .with_max_decode_alloc_bytes(quota.max_wav_bytes())
+        .with_max_memory_encode_bytes(quota.max_wav_bytes())
+}
+
+/// バイト列を自動判別し、`AudioQuota` 防御付きで全フレームを `f32` へ復号します。
+pub fn decode_audio_bytes_to_f32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_bytes_to_f32(data, &cq).map_err(map_codec_error)
+}
+
+#[cfg(feature = "fs")]
+fn decode_audio_file_to_f32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_file_to_f32(path, &cq).map_err(map_codec_error)
+}
+
+/// ファイルを自動判別し、`AudioQuota` 防御付きで全フレームを `f32` へ復号します。
+#[cfg(feature = "fs")]
+pub fn decode_audio_file_to_f32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    decode_audio_file_to_f32_path(path.as_path(), quota)
+}
+
+/// 指定オプションで `f32` サンプル列を WAV / RF64 / Wave64 バイト列へ符号化します。
+#[cfg(feature = "codec-wav")]
+pub fn encode_wav_bytes_with_options(
+    interleaved: &[f32],
+    options: &WavEncodeOptions,
+) -> Result<Vec<u8>, AudioError> {
+    encode_wav_bytes_f32(interleaved, options).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-wav", feature = "fs"))]
+fn write_wav_file_with_options_path(
+    path: Path<'_>,
+    interleaved: &[f32],
+    options: &WavEncodeOptions,
+) -> Result<(), AudioError> {
+    write_wav_file_f32(path, interleaved, options).map_err(map_codec_error)
+}
+
+/// 指定オプションで `f32` サンプル列を WAV / RF64 / Wave64 ファイルへ書き出します。
+#[cfg(all(feature = "codec-wav", feature = "fs"))]
+pub fn write_wav_file_with_options(
+    path: impl AsPath,
+    interleaved: &[f32],
+    options: &WavEncodeOptions,
+) -> Result<(), AudioError> {
+    write_wav_file_with_options_path(path.as_path(), interleaved, options)
+}
+
+/// `AudioDecoder` からヒープ確保ゼロの固定長スタックチャンク経由で `AudioOutputStream` へ供給します。
+pub fn pump_decoder_to_stream(
+    decoder: &mut dyn AudioDecoder,
+    stream: &mut AudioOutputStream,
+    max_frames: usize,
+) -> Result<usize, AudioError> {
+    let dec_ch = decoder.stream_info().channels;
+    if dec_ch != stream.app_format().channels() {
+        return Err(AudioError::new(
+            AudioErrorKind::InvalidChannelCount,
+            "デコーダ出力チャンネル数と出力ストリームのアプリ側チャンネル数が一致しません",
+        ));
+    }
+    let ch = dec_ch as usize;
+    if ch == 0 || max_frames == 0 {
+        return Ok(0);
+    }
+    let max_batch_frames = PUMP_DECODER_STACK_SAMPLES / ch;
+    if max_batch_frames == 0 {
+        return Err(AudioError::from_kind(AudioErrorKind::InvalidChannelCount));
+    }
+    let mut scratch = [0.0f32; PUMP_DECODER_STACK_SAMPLES];
+    let mut remaining = stream.available_write_frames().min(max_frames);
+    let mut total_written = 0usize;
+
+    while remaining > 0 {
+        let batch_frames = remaining.min(max_batch_frames);
+        let batch_samples = batch_frames.saturating_mul(ch);
+        let Some(slice) = scratch.get_mut(..batch_samples) else {
+            return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+        };
+        let decoded = decoder.decode_frames_f32(slice).map_err(map_codec_error)?;
+        if decoded == 0 {
+            break;
+        }
+        let valid_samples = decoded.saturating_mul(ch);
+        let Some(valid) = slice.get(..valid_samples) else {
+            return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
+        };
+        let written = stream.write_frames_f32(valid)?;
+        total_written = total_written.saturating_add(written);
+        if written < decoded {
+            break;
+        }
+        remaining = remaining.saturating_sub(decoded);
+    }
+    Ok(total_written)
+}
+
+/// 現在の滞留フレーム数が目標値に満たない場合、不足分を `AudioDecoder` から自動補充します。
+pub fn fill_stream_from_decoder(
+    decoder: &mut dyn AudioDecoder,
+    stream: &mut AudioOutputStream,
+    target_buffered_frames: usize,
+) -> Result<usize, AudioError> {
+    if decoder.stream_info().channels != stream.app_format().channels() {
+        return Err(AudioError::new(
+            AudioErrorKind::InvalidChannelCount,
+            "デコーダ出力チャンネル数と出力ストリームのアプリ側チャンネル数が一致しません",
+        ));
+    }
+    let buffered = stream.buffered_frames();
+    if buffered >= target_buffered_frames {
+        return Ok(0);
+    }
+    let deficit = target_buffered_frames.saturating_sub(buffered);
+    pump_decoder_to_stream(decoder, stream, deficit)
+}

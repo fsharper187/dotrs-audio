@@ -21,7 +21,27 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   (IBM / Microsoft): Chunk layout (`RIFF`, `WAVE`, `fmt `, `fact`, `data`) and
   little-endian uncompressed PCM encoding.
 - **IETF RFC 2361** (*WAVE and AVI Codec Registries*): Format tags
-  `WAVE_FORMAT_PCM` (`0x0001`) and `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`).
+  `WAVE_FORMAT_PCM` (`0x0001`), `WAVE_FORMAT_ADPCM` (`0x0002`),
+  `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`), `WAVE_FORMAT_ALAW` (`0x0006`),
+  `WAVE_FORMAT_MULAW` (`0x0007`), `WAVE_FORMAT_DVI_ADPCM` (`0x0011`), and
+  `WAVE_FORMAT_EXTENSIBLE` (`0xFFFE`).
+- **EBU Tech 3306 (RF64) & ITU-R BS.2088 (BW64)**: 64-bit RIFF container
+  extension (`RF64` / `BW64` identifiers, `ds64` chunk layout with 64-bit
+  `riffSize`, `dataSize`, `sampleCount`, and chunk size table, plus
+  in-place `JUNK` to `ds64` upgrade for streams exceeding 4 GiB).
+- **Sony Wave64 (`.w64`) Public Format Specification**: 16-byte GUID chunk
+  identifiers (`riff`, `wave`, `fmt `, `fact`, `data`, `junk`), 64-bit chunk
+  sizes inclusive of headers, 8-byte boundary alignment padding, and 64-bit
+  `fact` sample counts.
+- **IMA Digital Audio Technical Standard & Microsoft ADPCM Public
+  Specification**: 4-bit block-based ADPCM framing, standard 89-entry IMA step
+  size table and 16-entry index delta table, channel-interleaved 4-byte IMA
+  blocks (low nibble first), and Microsoft ADPCM 7 standard predictor
+  coefficient pairs, block header ordering (`bPredictor`, `iDelta`, `iSamp1`,
+  `iSamp2`), adaptation table, and high-nibble-first framing.
+- **ITU-T Recommendation G.711**: Logarithmic 8-bit PCM companding laws
+  (A-law with even-bit inversion `0x55`, and mu-law with bias `0x84` and
+  clipping limit `32635`).
 - **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
   Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`
   (including `EnumAudioEndpoints`), `IMMDeviceCollection`, `IPropertyStore`

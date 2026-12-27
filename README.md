@@ -1,8 +1,22 @@
-# dotrs-audio (v0.0.12)
+# dotrs-audio (v0.1.0)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.12）
+## 主な特徴（v0.1.0：Phase C 第 1 弾）
+
+- **Stage 1 独立コーデック基盤クレート `dotrs-audio-codec`（PAL / Core / Synth 完全非依存）**
+  - `#![no_std]`・`#![forbid(unsafe_code)]`・OS 条件分岐ゼロ・crates.io 依存ゼロ・Stage 1 並列ビルド維持。
+  - ストリーミング共通トレイト `AudioDecoder` / `AudioEncoder`、`CodecRead` / `CodecSeek` / `CodecWrite` 抽象、`CodecQuota`（不正巨大ヘッダ・チャンク洪水・アンダーフロー防御）、および 15 種マジックバイト自動判別 `probe_container` / `open_decoder`。
+- **WAV / Wave64 / RF64（BW64 互換）完全版 ＆ 全 10 サンプル符号化形式双方向対応**
+  - **コンテナ**：標準 RIFF WAVE（`WAVEFORMATEXTENSIBLE` `0xFFFE`・`fact`・未知チャンク 2B パディング）、EBU Tech 3306 RF64 / ITU-R BS.2088 BW64（`ds64` 64-bit サイズ群、`AutoRf64` 4 GiB インプレース自動昇格）、Sony Wave64（16B GUID・8B 境界パディング・64-bit `fact`）。
+  - **非圧縮 6 形式**：`LpcmU8`, `LpcmI16Le`, `LpcmI24Le`, `LpcmI32Le`（整数経路 0-bit 完全往復・`valid_bits_per_sample` 対応）、`IeeeFloat32Le`, `IeeeFloat64Le`（サニタイズ付き 0 ULP 完全ビット一致往復）。
+  - **圧縮 4 形式**：ITU-T G.711 A-law（`0x0006`）/ μ-law（`0x0007`）（純粋ビット演算・添字ゼロ）、IMA / DVI ADPCM（`0x0011`、4B チャンネルインターリーブ閉ループ量子化）、Microsoft ADPCM（`0x0002`、7 予測器評価付き閉ループ量子化・カスタム係数テーブル受理）。
+  - **サンプルフレーム精度シーク**：ADPCM ブロック内端数フレームを含む全形式で 1 フレーム精度 `seek_to_frame` に対応。
+- **Stage 2 統合ファサード `dotrs_audio::codec`**
+  - Cargo Features（`codec`, `codec-wav`, `all-codecs`）で個別選択可能。
+  - `decode_audio_bytes_to_f32` / `decode_audio_file_to_f32` / `encode_wav_bytes_with_options` / `write_wav_file_with_options` および `AudioDecoder` から `AudioOutputStream` へヒープ確保ゼロで供給する `pump_decoder_to_stream` を提供。
+
+## 継承機能（v0.0.12）
 
 - **デバイス列挙・明示選択 API（OS 非依存 ＋ `VirtualDeviceBus`）**
   - `enumerate_output_devices` / `enumerate_capture_devices` / `default_output_device` / `default_capture_device` および `*_with_options` を提供し、再生・録音エンドポイントの一覧取得と既定デバイス照会に対応。
@@ -320,6 +334,27 @@ pub fn open_usb_or_default_exclusive() -> Result<AudioOutputStream, AudioError> 
                 .with_exclusive_fallback_to_shared(true),
         );
     AudioOutputStream::create(&opts)
+}
+```
+
+### コーデック自動判別・WAV / Wave64 / RF64 双方向変換例（v0.1.0）
+
+```rust
+use dotrs_audio::codec::{
+    CodecQuota, WavContainerMode, WavEncodeOptions, WaveSampleEncoding, decode_bytes_to_f32,
+    encode_wav_bytes_f32, probe_container,
+};
+
+pub fn roundtrip_auto_rf64(samples: &[f32]) -> Result<alloc::vec::Vec<f32>, dotrs_audio::AudioError> {
+    let opts = WavEncodeOptions::new(48_000, 2, WaveSampleEncoding::LpcmI24Le)
+        .with_container_mode(WavContainerMode::AutoRf64);
+    let encoded = encode_wav_bytes_f32(samples, &opts)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    let _fmt = probe_container(&encoded);
+    let quota = CodecQuota::new();
+    let (_info, decoded) =
+        decode_bytes_to_f32(&encoded, &quota).map_err(dotrs_audio::codec::map_codec_error)?;
+    Ok(decoded)
 }
 ```
 

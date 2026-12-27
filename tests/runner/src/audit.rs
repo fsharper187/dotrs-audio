@@ -350,6 +350,7 @@ pub fn run_source_quality_audit(repo_root: &PathBuf) -> Result<SourceAuditSummar
     let mut total_files_checked = 0usize;
 
     let required_forbid_roots = [
+        "crates/dotrs-audio-codec/src/lib.rs",
         "crates/dotrs-audio-core/src/lib.rs",
         "crates/dotrs-audio-synth/src/lib.rs",
         "crates/dotrs-audio/src/lib.rs",

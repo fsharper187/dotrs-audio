@@ -1,0 +1,33 @@
+#[cfg(feature = "fs")]
+pub use crate::codec_bridge::decode_audio_file_to_f32;
+#[cfg(feature = "codec-wav")]
+pub use crate::codec_bridge::encode_wav_bytes_with_options;
+#[cfg(all(feature = "codec-wav", feature = "fs"))]
+pub use crate::codec_bridge::write_wav_file_with_options;
+pub use crate::codec_bridge::{
+    decode_audio_bytes_to_f32, fill_stream_from_decoder, map_codec_error, pump_decoder_to_stream,
+    quota_to_codec_quota,
+};
+pub use dotrs_audio_codec::{
+    AudioDecoder, AudioEncoder, AudioStreamInfo, CodecError, CodecErrorKind, CodecQuota, CodecRead,
+    CodecReadSeek, CodecResult, CodecSeek, CodecWrite, CodecWriteSeek, ContainerFormat,
+    GUID_W64_RIFF, GUID_W64_WAVE, SliceReader, VecWriter, WavContainerMode, WavEncodeOptions,
+    WaveSampleEncoding, decode_all_f32, decode_all_f64, decode_all_i16, decode_all_i32,
+    decode_bytes_to_f32, decode_bytes_to_f64, decode_bytes_to_i16, decode_bytes_to_i32,
+    open_decoder, open_decoder_from_bytes, probe_bytes, probe_container, probe_stream,
+};
+#[cfg(feature = "codec-wav")]
+pub use dotrs_audio_codec::{
+    DEFAULT_IMA_ADPCM_SAMPLES_PER_BLOCK, DEFAULT_MS_ADPCM_COEFFS,
+    DEFAULT_MS_ADPCM_SAMPLES_PER_BLOCK, WavDecoder, WavEncoder, alaw_decode_i16, alaw_encode_i16,
+    encode_wav_bytes_f32, encode_wav_bytes_f64, encode_wav_bytes_i16, encode_wav_bytes_i32,
+    mulaw_decode_i16, mulaw_encode_i16,
+};
+#[cfg(feature = "fs")]
+pub use dotrs_audio_codec::{
+    FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
+};
+#[cfg(all(feature = "codec-wav", feature = "fs"))]
+pub use dotrs_audio_codec::{
+    write_wav_file_f32, write_wav_file_f64, write_wav_file_i16, write_wav_file_i32,
+};

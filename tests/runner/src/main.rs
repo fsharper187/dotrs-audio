@@ -378,6 +378,8 @@ fn run_local_env(label: &str, repo_root: &PathBuf, is_windows: bool) -> Result<E
         .arg("-p")
         .arg("dotrs-audio-synth")
         .arg("-p")
+        .arg("dotrs-audio-codec")
+        .arg("-p")
         .arg("dotrs-audio")
         .arg("-p")
         .arg("dotrs-audio-link-probe")
@@ -546,7 +548,7 @@ fn run_wsl_env(
     let q_target = shell_single_quote(target_dir);
 
     let p1_script = format!(
-        "export PATH=\"$HOME/.cargo/bin:/usr/local/bin:$PATH\" && cd {q_ws} && CARGO_TARGET_DIR={q_target} cargo build --lib -p dotrs-audio-pal -p dotrs-audio-core -p dotrs-audio-synth -p dotrs-audio -p dotrs-audio-link-probe"
+        "export PATH=\"$HOME/.cargo/bin:/usr/local/bin:$PATH\" && cd {q_ws} && CARGO_TARGET_DIR={q_target} cargo build --lib -p dotrs-audio-pal -p dotrs-audio-core -p dotrs-audio-synth -p dotrs-audio-codec -p dotrs-audio -p dotrs-audio-link-probe"
     );
     let sw1 = Stopwatch::start_new();
     let p1 = wsl_run_sh(distro, &p1_script)?;

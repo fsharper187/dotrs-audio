@@ -317,6 +317,32 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         let _ = black_box(mx.effective_share_mode());
         mx.close_output();
     }
+    let codec_probe_opts = dotrs_audio::codec::WavEncodeOptions::new(
+        44_100,
+        1,
+        dotrs_audio::codec::WaveSampleEncoding::ImaAdpcm,
+    )
+    .with_container_mode(dotrs_audio::codec::WavContainerMode::AutoRf64);
+    let codec_wave = [0.0f32, 0.25f32, -0.25f32, 0.125f32];
+    let _ = black_box(dotrs_audio::codec::probe_container(
+        b"RIFF\x00\x00\x00\x00WAVE",
+    ));
+    if let Ok(encoded) =
+        dotrs_audio::codec::encode_wav_bytes_with_options(&codec_wave, &codec_probe_opts)
+    {
+        let cq = dotrs_audio::codec::CodecQuota::new();
+        let _ = black_box(dotrs_audio::codec::probe_bytes(&encoded, &cq));
+        if let Ok(mut dec) = dotrs_audio::codec::open_decoder_from_bytes(&encoded, &cq)
+            && let Ok(mut cstream) = AudioOutputStream::create(&opts)
+        {
+            let _ = black_box(dotrs_audio::codec::pump_decoder_to_stream(
+                dec.as_mut(),
+                &mut cstream,
+                4,
+            ));
+            cstream.close();
+        }
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }
