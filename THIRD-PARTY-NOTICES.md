@@ -24,9 +24,11 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `WAVE_FORMAT_PCM` (`0x0001`) and `WAVE_FORMAT_IEEE_FLOAT` (`0x0003`).
 - **Microsoft Windows Core Audio APIs / WASAPI Public COM Specification**:
   Standard CLSID/IID values and binary vtable layouts for `IMMDeviceEnumerator`,
-  `IMMDevice`, `IAudioClient`, and `IAudioRenderClient`, plus
-  `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` (18-byte base and 40-byte extensible
-  layouts, `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).
+  `IMMDevice`, `IAudioClient`, `IAudioRenderClient`, and `IAudioCaptureClient`,
+  plus `AUDCLNT_STREAMFLAGS_LOOPBACK`, `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`,
+  `AUDCLNT_BUFFERFLAGS_SILENT`, and `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE`
+  (18-byte base and 40-byte extensible layouts, `wValidBitsPerSample`,
+  `KSDATAFORMAT_SUBTYPE_PCM`, `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`).
 - **PulseAudio Native Protocol (v16) Public Wire Format & Linux `AF_UNIX` ABI**:
   Clean-room implementation of the 20-byte big-endian `pstream` frame header,
   `tagstruct` field tags, inline PCM sample encodings (`S16LE`, `S24LE`, `S32LE`,

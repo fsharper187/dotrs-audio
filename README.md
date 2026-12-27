@@ -1,8 +1,17 @@
-# dotrs-audio (v0.0.9)
+# dotrs-audio (v0.0.10)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.0.9）
+## 主な特徴（v0.0.10）
+
+- **Windows WASAPI 録音バックエンド（`CaptureMode::Microphone` / `CaptureMode::Loopback` × `EventAsync` / `Polling`）**
+  - 専用 MTA ワーカースレッド内で `IMMDeviceEnumerator` / `IMMDevice` / `IAudioClient` / `IAudioCaptureClient` の全ライフサイクル（`CoInitializeEx`〜`Release`〜`CoUninitialize`）を完結。
+  - 既定録音エンドポイント（`eCapture`）からのマイク入力と、既定出力エンドポイント（`eRender`）＋ `AUDCLNT_STREAMFLAGS_LOOPBACK` によるシステム出力ループバック録音の両対応。
+  - `DriveMode::EventAsync`（`AUDCLNT_STREAMFLAGS_EVENTCALLBACK` 拒否時の自動退避・上限 20ms タイムアウト待機による無音ループバック時デッドロック防止）と `DriveMode::Polling`（周期 `2..=10ms`）を共通設定・OS 別上書きで切替可能。
+  - `AUDCLNT_BUFFERFLAGS_SILENT` の安全無音化、`WAVEFORMATEXTENSIBLE`（`wValidBitsPerSample` 考慮：Float32 / PCM16 / PCM24 packed / PCM32）変換、リアルタイム経路でのヒープ確保・Mutex ゼロを達成し、`Arc<CaptureRingBuffer>`（Lock-Free SPSC）へ直接プッシュ。
+  - デバイス不在・アクセス拒否（`E_ACCESSDENIED` / `E_NOTFOUND`）・録音中切断時の安全弁 4 遷移（`ReturnError` では既録音フレーム回収後に `StreamDisconnected`、`FallbackToNull` では `Null` 自動退避）。`ShareMode::Exclusive` は `UnsupportedFormat` で明示拒否（Linux 実機録音は `v0.0.11` 予定）。
+
+## 継承機能（v0.0.1〜v0.0.9）
 
 - **低水準録音（Capture）ストリーム基盤（`dotrs_audio::capture` / `dotrs_audio_core::capture_*` / `dotrs_audio_pal::capture`）**
   - **2 層 `AudioCaptureOptions`**：再生系と対称の OS 非依存オプション（`CaptureTarget::{Hardware, Memory, Null}`, `CaptureMode::{Microphone, Loopback}`, `CaptureOverflowPolicy::DropNewest`, `WindowsCaptureOptions`, `LinuxCaptureOptions`）により、アプリ側に OS 条件分岐を書かずに録音設定を記述可能。
@@ -12,7 +21,7 @@
     2. オーバーラン保護・復帰境界脱クリック（`CaptureOverrunDeclicker`）。
     3. 入力ゲイン倍率（`0.0..=16.0`）適用後の `NaN` / `±Inf` 無音化・`[-1.0, 1.0]` クランプ・`-0.0 -> +0.0` 正規化。
     4. デバイス不在・切断時の非パニック安全遷移（`ReturnError` では既録音バッファの最後まで回収可能、`FallbackToNull` では `NullCaptureBackend` へ自動退避）。
-  - **`MemoryCaptureBackend` / `NullCaptureBackend`**：3 環境共通ヘッドレス E2E 検証用のメモリ波形注入・無音キャプチャバックエンド（`v0.0.9` の Windows / Linux 実機録音はスタブのため `BackendUnavailable`）。
+  - **`MemoryCaptureBackend` / `NullCaptureBackend`**：3 環境共通ヘッドレス E2E 検証用のメモリ波形注入・無音キャプチャバックエンド。
 
 ## 継承機能（v0.0.1〜v0.0.8）
 
@@ -192,6 +201,37 @@ pub fn capture_demo(device_stereo_48k: &[f32]) -> Result<alloc::vec::Vec<f32>, A
     let mut mono_16k = alloc::vec![0.0f32; stream.available_read_frames()];
     let _read = stream.read_frames_f32(&mut mono_16k)?;
     Ok(mono_16k)
+}
+```
+
+### Windows WASAPI システム出力ループバック録音例（v0.0.10）
+
+```rust
+use dotrs_audio::{
+    AudioCaptureOptions, AudioCaptureStream, AudioError, CaptureMode, CaptureTarget,
+    DeviceFallbackPolicy, DriveMode, ShareMode, WindowsBackend, WindowsCaptureOptions,
+};
+
+pub fn capture_loopback_nonblocking() -> Result<alloc::vec::Vec<f32>, AudioError> {
+    let opts = AudioCaptureOptions::new()
+        .with_sample_rate(48_000)
+        .with_channels(2)
+        .with_target(CaptureTarget::Hardware)
+        .with_capture_mode(CaptureMode::Loopback)
+        .with_drive_mode(DriveMode::EventAsync)
+        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull)
+        .with_windows(
+            WindowsCaptureOptions::new()
+                .with_backend(WindowsBackend::Wasapi)
+                .with_share_mode(ShareMode::Shared),
+        );
+
+    let mut stream = AudioCaptureStream::create(&opts)?;
+    let frames = stream.available_read_frames().min(256);
+    let mut out = alloc::vec![0.0f32; frames.saturating_mul(2)];
+    let _read = stream.read_frames_f32(&mut out)?;
+    stream.close();
+    Ok(out)
 }
 ```
 

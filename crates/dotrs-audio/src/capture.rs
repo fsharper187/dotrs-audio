@@ -1,165 +1,33 @@
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 use dotrs_audio_core::{
     ActiveBackend, AudioCaptureOptions, AudioError, AudioErrorKind, AudioQuota, CaptureMode,
-    CaptureOverflowPolicy, CaptureOverrunDeclicker, CaptureResampler, CaptureRingBuffer,
-    CaptureTarget, DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, PcmFormat, SampleFormat,
-    ShareMode, map_frame_channels, sanitize_sample_f32,
+    CaptureOverflowPolicy, CaptureRingBuffer, CaptureTarget, DeviceFallbackPolicy, PcmFormat,
+    SampleFormat,
 };
 use dotrs_audio_pal::{
-    PalActiveBackend, PalBackendStatus, PalCaptureBackend, PalCaptureConfig, PalCaptureMode,
-    PalDriveMode, PalError, PalLinuxBackendPolicy, PalSampleFormat, PalShareMode, PalStreamFormat,
+    PalBackendStatus, PalCaptureBackend, PalCaptureConfig, PalCaptureSink, PalCaptureSinkFactory,
+    PalError,
 };
 
+use crate::capture_pipeline::{
+    CapturePipeline, from_pal_active_backend, is_non_fallback_config_error, map_pal_error,
+    to_pal_capture_mode, to_pal_drive_mode, to_pal_format, to_pal_linux_policy, to_pal_share_mode,
+};
 use crate::stream::StreamState;
 
 const CAPTURE_PUMP_CHUNK_FRAMES: usize = 512;
-
-const fn to_pal_drive_mode(mode: DriveMode) -> PalDriveMode {
-    match mode {
-        DriveMode::EventAsync => PalDriveMode::EventAsync,
-        DriveMode::Polling => PalDriveMode::Polling,
-    }
-}
-
-const fn to_pal_share_mode(mode: ShareMode) -> PalShareMode {
-    match mode {
-        ShareMode::Shared => PalShareMode::Shared,
-        ShareMode::Exclusive => PalShareMode::Exclusive,
-    }
-}
-
-const fn to_pal_linux_policy(policy: LinuxBackendPolicy) -> PalLinuxBackendPolicy {
-    match policy {
-        LinuxBackendPolicy::PulseThenAlsa => PalLinuxBackendPolicy::PulseThenAlsa,
-        LinuxBackendPolicy::AlsaThenPulse => PalLinuxBackendPolicy::AlsaThenPulse,
-        LinuxBackendPolicy::PulseSocketOnly => PalLinuxBackendPolicy::PulseSocketOnly,
-        LinuxBackendPolicy::AlsaOnly => PalLinuxBackendPolicy::AlsaOnly,
-    }
-}
-
-const fn to_pal_capture_mode(mode: CaptureMode) -> PalCaptureMode {
-    match mode {
-        CaptureMode::Microphone => PalCaptureMode::Microphone,
-        CaptureMode::Loopback => PalCaptureMode::Loopback,
-    }
-}
-
-const fn to_pal_format(fmt: PcmFormat) -> PalStreamFormat {
-    let sf = match fmt.sample_format() {
-        SampleFormat::F32 => PalSampleFormat::F32,
-        SampleFormat::I16 => PalSampleFormat::I16,
-    };
-    PalStreamFormat::new(fmt.sample_rate(), fmt.channels(), sf)
-}
-
-const fn from_pal_active_backend(backend: PalActiveBackend) -> ActiveBackend {
-    match backend {
-        PalActiveBackend::Null => ActiveBackend::Null,
-        PalActiveBackend::Memory => ActiveBackend::Memory,
-        PalActiveBackend::Wasapi => ActiveBackend::Wasapi,
-        PalActiveBackend::PulseSocket => ActiveBackend::PulseSocket,
-        PalActiveBackend::AlsaLib => ActiveBackend::AlsaLib,
-        PalActiveBackend::AlsaIoctl => ActiveBackend::AlsaIoctl,
-    }
-}
-
-const fn map_pal_error(err: PalError) -> AudioError {
-    match err {
-        PalError::BackendUnavailable => AudioError::from_kind(AudioErrorKind::BackendUnavailable),
-        PalError::DeviceUnavailable => AudioError::from_kind(AudioErrorKind::DeviceUnavailable),
-        PalError::InvalidConfig => AudioError::from_kind(AudioErrorKind::InvalidSampleRate),
-        PalError::QuotaExceeded => AudioError::from_kind(AudioErrorKind::QuotaExceeded),
-        PalError::StreamDisconnected => AudioError::from_kind(AudioErrorKind::StreamDisconnected),
-        PalError::UnsupportedFormat => AudioError::from_kind(AudioErrorKind::UnsupportedFormat),
-    }
-}
-
-const fn is_non_fallback_config_error(err: PalError) -> bool {
-    matches!(
-        err,
-        PalError::UnsupportedFormat | PalError::InvalidConfig | PalError::QuotaExceeded
-    )
-}
-
-/// 事前確保済みワークバッファを持つ録音安全弁 1〜3 統合パイプラインです。
-struct CapturePipeline {
-    device_channels: usize,
-    input_gain: f32,
-    overflow_policy: CaptureOverflowPolicy,
-    ring: Arc<CaptureRingBuffer>,
-    resampler: CaptureResampler,
-    declick: CaptureOverrunDeclicker,
-    mapped_frame_buf: Vec<f32>,
-}
-
-impl CapturePipeline {
-    fn create(
-        device_format: PcmFormat,
-        app_format: PcmFormat,
-        quota: &AudioQuota,
-        declick_frames: usize,
-        input_gain: f32,
-        overflow_policy: CaptureOverflowPolicy,
-        ring: Arc<CaptureRingBuffer>,
-    ) -> Result<Self, AudioError> {
-        let resampler = CaptureResampler::create_with_quota(
-            device_format.sample_rate(),
-            app_format.sample_rate(),
-            app_format.channels(),
-            quota,
-        )?;
-        let dev_ch = device_format.channels() as usize;
-        let app_ch = app_format.channels() as usize;
-        Ok(Self {
-            device_channels: dev_ch,
-            input_gain,
-            overflow_policy,
-            ring,
-            resampler,
-            declick: CaptureOverrunDeclicker::new(app_ch, declick_frames),
-            mapped_frame_buf: vec![f32::from_bits(0); app_ch],
-        })
-    }
-
-    fn process_device_frames(&mut self, device_interleaved: &[f32]) {
-        if self.device_channels == 0 {
-            return;
-        }
-        let gain = self.input_gain;
-        let ring = &self.ring;
-        let declick = &mut self.declick;
-        let mapped_buf = &mut self.mapped_frame_buf;
-        let resampler = &mut self.resampler;
-        let _policy = self.overflow_policy;
-
-        for src_frame in device_interleaved.chunks_exact(self.device_channels) {
-            map_frame_channels(src_frame, mapped_buf);
-            resampler.push_frame(mapped_buf, |app_frame| {
-                for sample in app_frame.iter_mut() {
-                    *sample = sanitize_sample_f32(*sample * gain);
-                }
-                if ring.available_write_frames() > 0 {
-                    declick.process_writable_frame(app_frame);
-                    let written = ring.push_frames_f32(app_frame);
-                    if written == 0 {
-                        declick.notify_overrun();
-                        ring.record_overrun_frames(1);
-                    }
-                } else {
-                    declick.notify_overrun();
-                    ring.record_overrun_frames(1);
-                }
-            });
-        }
-    }
-}
 
 /// 録音安全弁 4 点と Safe Lock-Free SPSC リングバッファを統合した低水準録音ストリームです。
 pub struct AudioCaptureStream {
     app_format: PcmFormat,
     device_format: PcmFormat,
+    quota: AudioQuota,
+    declick_frames: usize,
+    input_gain: f32,
+    overflow_policy: CaptureOverflowPolicy,
     active_target: CaptureTarget,
     capture_mode: CaptureMode,
     fallback_policy: DeviceFallbackPolicy,
@@ -167,7 +35,7 @@ pub struct AudioCaptureStream {
     state: StreamState,
     ring_capacity_frames: usize,
     ring: Arc<CaptureRingBuffer>,
-    pipeline: CapturePipeline,
+    local_pipeline: Option<CapturePipeline>,
     backend: PalCaptureBackend,
     device_chunk_buf: Vec<f32>,
 }
@@ -195,6 +63,8 @@ impl AudioCaptureStream {
             &quota,
         )?);
         let ring_capacity_frames = ring.capacity_frames();
+        let declick_frames = options.declick_frames();
+        let overflow_policy = options.overflow_policy();
         let fallback_policy = options.fallback_policy();
         let capture_mode = options.capture_mode();
         let initial_pal_fmt = to_pal_format(initial_device_format);
@@ -204,73 +74,123 @@ impl AudioCaptureStream {
             .checked_mul(initial_device_format.channels() as usize)
             .ok_or_else(|| AudioError::from_kind(AudioErrorKind::ArithmeticOverflow))?;
 
-        let (backend, device_format, active_target, fallback_active) = match options.target() {
-            CaptureTarget::Memory => (
-                PalCaptureBackend::new_memory(initial_pal_fmt, max_memory_samples),
-                initial_device_format,
-                CaptureTarget::Memory,
-                false,
-            ),
-            CaptureTarget::Null => (
-                PalCaptureBackend::new_null(initial_pal_fmt),
-                initial_device_format,
-                CaptureTarget::Null,
-                false,
-            ),
-            CaptureTarget::Hardware => {
-                let _win_backend = options.windows().backend();
-                let hw_cfg = PalCaptureConfig::new(
-                    initial_pal_fmt,
-                    ring.capacity_frames(),
-                    to_pal_drive_mode(options.effective_windows_drive_mode()),
-                    to_pal_share_mode(options.windows().share_mode()),
-                    to_pal_capture_mode(options.effective_windows_capture_mode()),
-                    to_pal_drive_mode(options.effective_linux_drive_mode()),
-                    to_pal_linux_policy(options.linux().backend()),
-                    to_pal_capture_mode(options.effective_linux_capture_mode()),
-                )
-                .with_quota_limits(quota.max_sample_rate(), quota.max_channels());
+        let (backend, device_format, local_pipeline, active_target, fallback_active) =
+            match options.target() {
+                CaptureTarget::Memory => {
+                    let pipe = CapturePipeline::create(
+                        initial_device_format,
+                        app_format,
+                        &quota,
+                        declick_frames,
+                        input_gain,
+                        overflow_policy,
+                        Arc::clone(&ring),
+                    )?;
+                    (
+                        PalCaptureBackend::new_memory(initial_pal_fmt, max_memory_samples),
+                        initial_device_format,
+                        Some(pipe),
+                        CaptureTarget::Memory,
+                        false,
+                    )
+                }
+                CaptureTarget::Null => {
+                    let pipe = CapturePipeline::create(
+                        initial_device_format,
+                        app_format,
+                        &quota,
+                        declick_frames,
+                        input_gain,
+                        overflow_policy,
+                        Arc::clone(&ring),
+                    )?;
+                    (
+                        PalCaptureBackend::new_null(initial_pal_fmt),
+                        initial_device_format,
+                        Some(pipe),
+                        CaptureTarget::Null,
+                        false,
+                    )
+                }
+                CaptureTarget::Hardware => {
+                    let _win_backend = options.windows().backend();
+                    let hw_cfg = PalCaptureConfig::new(
+                        initial_pal_fmt,
+                        ring.capacity_frames(),
+                        to_pal_drive_mode(options.effective_windows_drive_mode()),
+                        to_pal_share_mode(options.windows().share_mode()),
+                        to_pal_capture_mode(options.effective_windows_capture_mode()),
+                        to_pal_drive_mode(options.effective_linux_drive_mode()),
+                        to_pal_linux_policy(options.linux().backend()),
+                        to_pal_capture_mode(options.effective_linux_capture_mode()),
+                    )
+                    .with_quota_limits(quota.max_sample_rate(), quota.max_channels());
 
-                match PalCaptureBackend::open_hardware(&hw_cfg) {
-                    Ok(hw_backend) => {
-                        let actual_pal = hw_backend.format();
+                    let factory_ring = Arc::clone(&ring);
+                    let factory_quota = quota;
+                    let factory: PalCaptureSinkFactory = Box::new(move |actual_pal_fmt| {
                         let actual_fmt = PcmFormat::create_with_quota(
-                            actual_pal.sample_rate(),
-                            actual_pal.channels(),
+                            actual_pal_fmt.sample_rate(),
+                            actual_pal_fmt.channels(),
                             SampleFormat::F32,
-                            &quota,
-                        )?;
-                        (hw_backend, actual_fmt, CaptureTarget::Hardware, false)
-                    }
-                    Err(err) => {
-                        if is_non_fallback_config_error(err) {
-                            return Err(map_pal_error(err));
+                            &factory_quota,
+                        )
+                        .map_err(|_| PalError::QuotaExceeded)?;
+                        let pipe = CapturePipeline::create(
+                            actual_fmt,
+                            app_format,
+                            &factory_quota,
+                            declick_frames,
+                            input_gain,
+                            overflow_policy,
+                            factory_ring,
+                        )
+                        .map_err(|_| PalError::InvalidConfig)?;
+                        Ok(Box::new(pipe) as Box<dyn PalCaptureSink>)
+                    });
+
+                    match PalCaptureBackend::open_hardware_with_sink(&hw_cfg, factory) {
+                        Ok(hw_backend) => {
+                            let actual_pal = hw_backend.format();
+                            let actual_fmt = PcmFormat::create_with_quota(
+                                actual_pal.sample_rate(),
+                                actual_pal.channels(),
+                                SampleFormat::F32,
+                                &quota,
+                            )?;
+                            (hw_backend, actual_fmt, None, CaptureTarget::Hardware, false)
                         }
-                        match fallback_policy {
-                            DeviceFallbackPolicy::ReturnError => {
+                        Err(err) => {
+                            if is_non_fallback_config_error(err) {
                                 return Err(map_pal_error(err));
                             }
-                            DeviceFallbackPolicy::FallbackToNull => (
-                                PalCaptureBackend::new_null(initial_pal_fmt),
-                                initial_device_format,
-                                CaptureTarget::Null,
-                                true,
-                            ),
+                            match fallback_policy {
+                                DeviceFallbackPolicy::ReturnError => {
+                                    return Err(map_pal_error(err));
+                                }
+                                DeviceFallbackPolicy::FallbackToNull => {
+                                    let pipe = CapturePipeline::create(
+                                        initial_device_format,
+                                        app_format,
+                                        &quota,
+                                        declick_frames,
+                                        input_gain,
+                                        overflow_policy,
+                                        Arc::clone(&ring),
+                                    )?;
+                                    (
+                                        PalCaptureBackend::new_null(initial_pal_fmt),
+                                        initial_device_format,
+                                        Some(pipe),
+                                        CaptureTarget::Null,
+                                        true,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-        };
-
-        let pipeline = CapturePipeline::create(
-            device_format,
-            app_format,
-            &quota,
-            options.declick_frames(),
-            input_gain,
-            options.overflow_policy(),
-            Arc::clone(&ring),
-        )?;
+            };
 
         let dev_ch = device_format.channels() as usize;
         let chunk_samples = CAPTURE_PUMP_CHUNK_FRAMES
@@ -280,6 +200,10 @@ impl AudioCaptureStream {
         Ok(Self {
             app_format,
             device_format,
+            quota,
+            declick_frames,
+            input_gain,
+            overflow_policy,
             active_target,
             capture_mode,
             fallback_policy,
@@ -287,7 +211,7 @@ impl AudioCaptureStream {
             state: StreamState::Running,
             ring_capacity_frames,
             ring,
-            pipeline,
+            local_pipeline,
             backend,
             device_chunk_buf: vec![f32::from_bits(0); chunk_samples],
         })
@@ -313,6 +237,18 @@ impl AudioCaptureStream {
                     null_backend.pause();
                 }
                 self.backend = null_backend;
+                if self.local_pipeline.is_none() {
+                    self.local_pipeline = CapturePipeline::create(
+                        self.device_format,
+                        self.app_format,
+                        &self.quota,
+                        self.declick_frames,
+                        self.input_gain,
+                        self.overflow_policy,
+                        Arc::clone(&self.ring),
+                    )
+                    .ok();
+                }
                 self.active_target = CaptureTarget::Null;
                 self.fallback_active = true;
             }
@@ -399,9 +335,15 @@ impl AudioCaptureStream {
                 return Err(AudioError::from_kind(AudioErrorKind::StreamClosed));
             }
         }
+        if self.active_target == CaptureTarget::Hardware {
+            return Ok(0);
+        }
         if max_device_frames == 0 {
             return Ok(0);
         }
+        let Some(pipeline) = self.local_pipeline.as_mut() else {
+            return Ok(0);
+        };
 
         let dev_ch = self.device_format.channels() as usize;
         if dev_ch == 0 {
@@ -429,7 +371,7 @@ impl AudioCaptureStream {
             let Some(valid_slice) = chunk_slice.get(..valid_samples) else {
                 return Err(AudioError::from_kind(AudioErrorKind::ArithmeticOverflow));
             };
-            self.pipeline.process_device_frames(valid_slice);
+            pipeline.process_device_frames(valid_slice);
             total_processed = total_processed.saturating_add(read_frames);
             remaining = remaining.saturating_sub(read_frames);
             if read_frames < chunk_frames {

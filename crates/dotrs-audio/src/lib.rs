@@ -71,3 +71,5 @@ pub mod sequencer;
 pub mod stream;
 pub mod synth;
 pub mod synth_bridge;
+
+mod capture_pipeline;

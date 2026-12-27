@@ -21,6 +21,7 @@ mod test_synth_dsp;
 mod test_synth_stream;
 mod test_synth_voices;
 mod test_wasapi;
+mod test_wasapi_capture;
 mod test_wav;
 
 use alloc::format;
@@ -385,6 +386,30 @@ fn suite_main() -> i32 {
     run_case(
         "録音ストリーム -> WAV ファイル書き出し E2E 連携・一時領域削除",
         test_capture_safety::test_capture_to_wav_e2e_tempdir,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI 録音 ShareMode::Exclusive 拒否・未実装環境整合",
+        test_wasapi_capture::test_wasapi_capture_exclusive_rejection,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI ループバック録音 EventAsync・リサンプル・WAV・切断回収",
+        test_wasapi_capture::test_wasapi_loopback_event_async_and_safety,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI ループバック録音 Polling（上書き含む）・アイドル非ブロック終了",
+        test_wasapi_capture::test_wasapi_loopback_polling_and_idle_shutdown,
+        &mut passed,
+        &mut failed,
+    );
+    run_case(
+        "WASAPI マイク録音 EventAsync/Polling 実機または不在安全退避",
+        test_wasapi_capture::test_wasapi_microphone_event_and_polling,
         &mut passed,
         &mut failed,
     );

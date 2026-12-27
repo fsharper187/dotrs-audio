@@ -112,42 +112,54 @@ pub fn test_capture_overrun_sanitize_fallback_and_states() -> Result<(), String>
         }
     }
 
-    // 安全弁 4: Hardware 不在時の ReturnError / FallbackToNull
+    // 安全弁 4: Hardware 実機起動または不在・未実装時の ReturnError / FallbackToNull
     let hw_err_opts = AudioCaptureOptions::new()
         .with_target(CaptureTarget::Hardware)
         .with_fallback_policy(DeviceFallbackPolicy::ReturnError);
-    if AudioCaptureStream::create(&hw_err_opts)
-        .err()
-        .map(|e| e.kind())
-        != Some(AudioErrorKind::BackendUnavailable)
-    {
-        return Err(String::from(
-            "Hardware ReturnError 時に BackendUnavailable が返されません",
-        ));
-    }
-
-    let hw_fb_opts = AudioCaptureOptions::new()
-        .with_sample_rate(48_000)
-        .with_channels(2)
-        .with_target(CaptureTarget::Hardware)
-        .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
-    let mut fb = AudioCaptureStream::create(&hw_fb_opts)
-        .map_err(|_| String::from("Hardware FallbackToNull 退避生成に失敗しました"))?;
-    if fb.active_target() != CaptureTarget::Null
-        || fb.active_backend() != ActiveBackend::Null
-        || !fb.is_fallback_active()
-    {
-        return Err(String::from("Null 自動退避の状態が一致しません"));
-    }
-    let _ = fb
-        .pump_device_frames(8)
-        .map_err(|_| String::from("Null 退避ポンプに失敗しました"))?;
-    let mut null_out = [1.0f32; 16];
-    let read_null = fb
-        .read_frames_f32(&mut null_out)
-        .map_err(|_| String::from("Null 退避読み出しに失敗しました"))?;
-    if read_null != 8 || null_out.iter().any(|v| v.to_bits() != 0) {
-        return Err(String::from("Null 退避後の出力が無音ではありません"));
+    match AudioCaptureStream::create(&hw_err_opts) {
+        Ok(mut hw_stream) => {
+            if hw_stream.active_target() != CaptureTarget::Hardware
+                || hw_stream.active_backend() != ActiveBackend::Wasapi
+            {
+                hw_stream.close();
+                return Err(String::from("Hardware 録音実機起動後の状態が不正です"));
+            }
+            hw_stream.close();
+        }
+        Err(err) => {
+            if err.kind() != AudioErrorKind::BackendUnavailable
+                && err.kind() != AudioErrorKind::DeviceUnavailable
+            {
+                return Err(format!(
+                    "Hardware ReturnError 時のエラー種別が不正です: {:?}",
+                    err.kind()
+                ));
+            }
+            let hw_fb_opts = AudioCaptureOptions::new()
+                .with_sample_rate(48_000)
+                .with_channels(2)
+                .with_target(CaptureTarget::Hardware)
+                .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull);
+            let mut fb = AudioCaptureStream::create(&hw_fb_opts)
+                .map_err(|_| String::from("Hardware FallbackToNull 退避生成に失敗しました"))?;
+            if fb.active_target() != CaptureTarget::Null
+                || fb.active_backend() != ActiveBackend::Null
+                || !fb.is_fallback_active()
+            {
+                return Err(String::from("Null 自動退避の状態が一致しません"));
+            }
+            let _ = fb
+                .pump_device_frames(8)
+                .map_err(|_| String::from("Null 退避ポンプに失敗しました"))?;
+            let mut null_out = [1.0f32; 16];
+            let read_null = fb
+                .read_frames_f32(&mut null_out)
+                .map_err(|_| String::from("Null 退避読み出しに失敗しました"))?;
+            if read_null != 8 || null_out.iter().any(|v| v.to_bits() != 0) {
+                return Err(String::from("Null 退避後の出力が無音ではありません"));
+            }
+            fb.close();
+        }
     }
 
     // 録音中切断（ReturnError）：既録音データの回収保護と空後の Disconnected 遷移

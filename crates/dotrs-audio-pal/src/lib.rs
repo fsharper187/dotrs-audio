@@ -12,7 +12,7 @@ pub use backend::{
 };
 pub use capture::{
     MemoryCaptureBackend, NullCaptureBackend, PalCaptureBackend, PalCaptureConfig, PalCaptureMode,
-    PalCaptureTarget,
+    PalCaptureSink, PalCaptureSinkFactory, PalCaptureTarget,
 };
 
 pub mod backend;
@@ -40,6 +40,8 @@ mod linux_pulse_proto;
 mod linux_pulse_worker;
 #[cfg(target_os = "linux")]
 mod linux_sys;
+#[cfg(windows)]
+mod windows_capture_worker;
 #[cfg(windows)]
 mod windows_com;
 #[cfg(windows)]

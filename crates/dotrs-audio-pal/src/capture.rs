@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::backend::{
@@ -121,6 +122,22 @@ impl PalCaptureConfig {
     pub const fn max_channels(&self) -> u16 {
         self.max_channels
     }
+}
+
+/// 非同期ハードウェア録音ワーカースレッドから呼び出されるフレーム受信シンクです。
+pub trait PalCaptureSink: Send + 'static {
+    /// デバイス側確定フォーマットのインターリーブ `f32` フレーム列を受け取ります。
+    fn push_frames_f32(&mut self, device_interleaved: &[f32]);
+}
+
+/// 実機確定フォーマットを受け取り、フレーム受信シンクを構築するファクトリ型です。
+pub type PalCaptureSinkFactory =
+    Box<dyn FnOnce(PalStreamFormat) -> Result<Box<dyn PalCaptureSink>, PalError> + Send + 'static>;
+
+struct DiscardCaptureSink;
+
+impl PalCaptureSink for DiscardCaptureSink {
+    fn push_frames_f32(&mut self, _device_interleaved: &[f32]) {}
 }
 
 /// ヒープ確保ゼロで無音（`+0.0`）を供給する Null 録音バックエンドです。
@@ -399,21 +416,33 @@ pub enum PalCaptureBackend {
 }
 
 impl PalCaptureBackend {
-    /// ハードウェア録音バックエンドを開きます（v0.0.9 は実機スタブのため `BackendUnavailable`）。
-    pub fn open_hardware(config: &PalCaptureConfig) -> Result<Self, PalError> {
+    /// 実機確定フォーマット向けファクトリを受け取りハードウェア録音バックエンドを開きます。
+    pub fn open_hardware_with_sink(
+        config: &PalCaptureConfig,
+        build_sink: PalCaptureSinkFactory,
+    ) -> Result<Self, PalError> {
         #[cfg(windows)]
         {
-            return crate::windows_capture::open_hardware_capture(config).map(Self::Windows);
+            return crate::windows_capture::open_hardware_capture_with_sink(config, build_sink)
+                .map(Self::Windows);
         }
         #[cfg(target_os = "linux")]
         {
-            return crate::linux_capture::open_hardware_capture(config).map(Self::Linux);
+            return crate::linux_capture::open_hardware_capture_with_sink(config, build_sink)
+                .map(Self::Linux);
         }
         #[cfg(not(any(windows, target_os = "linux")))]
         {
-            let _ = config;
+            let _ = (config, build_sink);
             Err(PalError::BackendUnavailable)
         }
+    }
+
+    /// 受信フレームを破棄する既定シンクでハードウェア録音バックエンドを開きます。
+    pub fn open_hardware(config: &PalCaptureConfig) -> Result<Self, PalError> {
+        let factory: PalCaptureSinkFactory =
+            Box::new(|_actual_fmt| Ok(Box::new(DiscardCaptureSink) as Box<dyn PalCaptureSink>));
+        Self::open_hardware_with_sink(config, factory)
     }
 
     /// Memory 録音バックエンドを構築します。

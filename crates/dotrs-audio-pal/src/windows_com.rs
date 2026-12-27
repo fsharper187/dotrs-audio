@@ -12,14 +12,20 @@ pub const S_FALSE: HResult = 1;
 pub const COINIT_MULTITHREADED: u32 = 0x0;
 pub const CLSCTX_ALL: u32 = 0x17;
 pub const RPC_E_CHANGED_MODE: HResult = 0x8001_0106u32 as i32;
+pub const E_ACCESSDENIED: HResult = 0x8007_0005u32 as i32;
 pub const E_INVALIDARG: HResult = 0x8007_0057u32 as i32;
 pub const E_NOTFOUND: HResult = 0x8007_0490u32 as i32;
 
 pub const E_RENDER: u32 = 0;
+pub const E_CAPTURE: u32 = 1;
 pub const E_CONSOLE: u32 = 0;
 pub const AUDCLNT_SHAREMODE_SHARED: u32 = 0;
+pub const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
 pub const AUDCLNT_STREAMFLAGS_EVENTCALLBACK: u32 = 0x0004_0000;
+pub const AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY: u32 = 0x1;
 pub const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
+pub const AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR: u32 = 0x4;
+pub const AUDCLNT_S_BUFFER_EMPTY: HResult = 0x0889_0001;
 
 pub const AUDCLNT_E_DEVICE_INVALIDATED: HResult = 0x8889_0004u32 as i32;
 pub const AUDCLNT_E_UNSUPPORTED_FORMAT: HResult = 0x8889_0008u32 as i32;
@@ -66,6 +72,13 @@ pub const IID_IAUDIO_RENDER_CLIENT: ComGuid = ComGuid {
     data2: 0x3146,
     data3: 0x4483,
     data4: [0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2],
+};
+
+pub const IID_IAUDIO_CAPTURE_CLIENT: ComGuid = ComGuid {
+    data1: 0xC8AD_BD64,
+    data2: 0xE71E,
+    data3: 0x48A0,
+    data4: [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
 };
 
 #[link(name = "ole32")]
@@ -119,7 +132,8 @@ pub const fn map_hresult_to_pal_error(hr: HResult) -> PalError {
     match hr {
         AUDCLNT_E_UNSUPPORTED_FORMAT => PalError::UnsupportedFormat,
         E_INVALIDARG => PalError::InvalidConfig,
-        E_NOTFOUND
+        E_ACCESSDENIED
+        | E_NOTFOUND
         | AUDCLNT_E_DEVICE_INVALIDATED
         | AUDCLNT_E_DEVICE_IN_USE
         | AUDCLNT_E_ENDPOINT_CREATE_FAILED
@@ -224,6 +238,26 @@ pub struct IAudioRenderClientVtbl {
         this: *mut c_void,
         num_frames_written: u32,
         dw_flags: u32,
+    ) -> HResult,
+}
+
+/// `IAudioCaptureClient` 最小 vtable です（スロット 0..=5）。
+#[repr(C)]
+pub struct IAudioCaptureClientVtbl {
+    pub base: IUnknownVtbl,
+    pub get_buffer: unsafe extern "system" fn(
+        this: *mut c_void,
+        pp_data: *mut *mut u8,
+        p_num_frames_to_read: *mut u32,
+        pdw_flags: *mut u32,
+        pu64_device_position: *mut u64,
+        pu64_qpc_position: *mut u64,
+    ) -> HResult,
+    pub release_buffer:
+        unsafe extern "system" fn(this: *mut c_void, num_frames_read: u32) -> HResult,
+    pub get_next_packet_size: unsafe extern "system" fn(
+        this: *mut c_void,
+        p_num_frames_in_next_packet: *mut u32,
     ) -> HResult,
 }
 
@@ -405,9 +439,14 @@ impl WorkerThreadGuard {
 
     /// スレッド終了を待機し、ハンドルを解放します。
     pub fn join_and_close(&mut self) {
+        self.join_and_close_timeout(INFINITE);
+    }
+
+    /// 指定タイムアウト（ms）上限でスレッド終了を待機し、ハンドルを解放します。
+    pub fn join_and_close_timeout(&mut self, timeout_ms: u32) {
         if !self.handle.is_null() {
             unsafe {
-                let _ = WaitForSingleObject(self.handle, INFINITE);
+                let _ = WaitForSingleObject(self.handle, timeout_ms);
                 let _ = CloseHandle(self.handle);
             }
             self.handle = core::ptr::null_mut();

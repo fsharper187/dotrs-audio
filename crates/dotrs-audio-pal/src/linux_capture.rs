@@ -1,5 +1,5 @@
 use crate::backend::{PalActiveBackend, PalBackendStatus, PalError, PalStreamFormat};
-use crate::capture::PalCaptureConfig;
+use crate::capture::{PalCaptureConfig, PalCaptureSinkFactory};
 
 /// Linux PulseSocket / ALSA 録音バックエンド（v0.0.9 スタブ）。
 pub struct LinuxCaptureBackend {
@@ -54,7 +54,16 @@ impl LinuxCaptureBackend {
     }
 }
 
-/// Linux ハードウェア録音を開きます（v0.0.9 は実機スタブのため `BackendUnavailable`）。
+/// Linux ハードウェア録音を開きます（v0.0.10 は実機スタブのため `BackendUnavailable`）。
+pub fn open_hardware_capture_with_sink(
+    config: &PalCaptureConfig,
+    build_sink: PalCaptureSinkFactory,
+) -> Result<LinuxCaptureBackend, PalError> {
+    let _ = build_sink;
+    open_hardware_capture(config)
+}
+
+/// Linux ハードウェア録音を開きます（v0.0.10 は実機スタブのため `BackendUnavailable`）。
 pub fn open_hardware_capture(config: &PalCaptureConfig) -> Result<LinuxCaptureBackend, PalError> {
     let fmt = config.format();
     if fmt.sample_rate() == 0 || fmt.channels() == 0 || config.buffer_frames() == 0 {

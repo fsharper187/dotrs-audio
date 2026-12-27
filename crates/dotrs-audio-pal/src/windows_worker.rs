@@ -14,7 +14,7 @@ use crate::windows_com::{
     CLSCTX_ALL, CLSID_MM_DEVICE_ENUMERATOR, CoCreateInstance, CoTaskMemGuard, ComPtr, ComScope,
     E_CONSOLE, E_RENDER, HandleGuard, IAudioClientVtbl, IAudioRenderClientVtbl, IID_IAUDIO_CLIENT,
     IID_IAUDIO_RENDER_CLIENT, IID_IMM_DEVICE_ENUMERATOR, IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
-    INFINITE, WAIT_FAILED, WaitForMultipleObjects, hr_succeeded, map_hresult_to_pal_error,
+    INFINITE, WaitForMultipleObjects, hr_succeeded, map_hresult_to_pal_error,
 };
 use crate::windows_format::{ParsedMixFormat, encode_f32_to_device_bytes, parse_mix_format_ptr};
 
@@ -80,7 +80,7 @@ impl WindowsSharedState {
         })
     }
 
-    fn publish_init_ok(&self, fmt: PalStreamFormat) {
+    pub(crate) fn publish_init_ok(&self, fmt: PalStreamFormat) {
         let code = match fmt.sample_format() {
             PalSampleFormat::F32 => SAMPLE_FMT_F32,
             PalSampleFormat::I16 => SAMPLE_FMT_I16,
@@ -94,7 +94,7 @@ impl WindowsSharedState {
         self.init_event.set();
     }
 
-    fn publish_init_err(&self, err: PalError) {
+    pub(crate) fn publish_init_err(&self, err: PalError) {
         let code = match err {
             PalError::BackendUnavailable => INIT_ERR_BACKEND_UNAVAILABLE,
             PalError::DeviceUnavailable => INIT_ERR_DEVICE_UNAVAILABLE,
@@ -111,7 +111,12 @@ impl WindowsSharedState {
 
     /// ワーカースレッドの初期化完了を同期待機して確定形式またはエラーを返します。
     pub fn wait_init_result(&self) -> Result<PalStreamFormat, PalError> {
-        if self.init_event.wait(INFINITE) == WAIT_FAILED {
+        self.wait_init_result_timeout(INFINITE)
+    }
+
+    /// 指定タイムアウト（ms）上限でワーカースレッドの初期化完了を待機します。
+    pub fn wait_init_result_timeout(&self, timeout_ms: u32) -> Result<PalStreamFormat, PalError> {
+        if self.init_event.wait(timeout_ms) != 0 {
             return Err(PalError::DeviceUnavailable);
         }
         match self.init_code.load(Ordering::Acquire) {
@@ -155,7 +160,7 @@ pub struct WorkerStartPayload {
     pub build_source: PalSourceFactory,
 }
 
-fn compute_buffer_duration_hns(
+pub(crate) fn compute_buffer_duration_hns(
     requested_frames: usize,
     sample_rate: u32,
     default_period_hns: i64,

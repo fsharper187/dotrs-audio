@@ -9,14 +9,15 @@ use dotrs_audio::{
     ActiveBackend, AudioCaptureOptions, AudioCaptureStream, AudioMixer, AudioMixerOptions,
     AudioOutputOptions, AudioOutputStream, AudioQuota, BiquadConfig, BiquadFilter, CaptureMode,
     CaptureTarget, ChiptuneChannelMask, ChiptuneSequencer, ChiptuneSynth, DeviceFallbackPolicy,
-    GateLength, GeneralSynth, LinuxBackendPolicy, LinuxCaptureOptions, LinuxOutputOptions,
-    MixerBus, Note, OutputTarget, PcmClip, Pitch, SequencerLoopMode, SequencerQuota, SfxArchetype,
-    SfxGenerator, SoftClipMode, SynthSequencer, VoicePlayParams, WindowsCaptureOptions,
-    encode_mixer_wav_pcm16, encode_mml_wav_pcm16, encode_sfx_wav_pcm16, encode_synth_wav_pcm16,
-    encode_wav_pcm16, fill_stream_from_chiptune_sequencer, is_alsa_output_implemented,
-    is_native_output_implemented, is_pulse_output_implemented, is_wasapi_output_implemented,
-    parse_mml_song_with_quota, write_mixer_wav_f32_file, write_mml_wav_f32_file,
-    write_sfx_wav_f32_file, write_synth_wav_f32_file, write_wav_f32_file,
+    DriveMode, GateLength, GeneralSynth, LinuxBackendPolicy, LinuxCaptureOptions,
+    LinuxOutputOptions, MixerBus, Note, OutputTarget, PcmClip, Pitch, SequencerLoopMode,
+    SequencerQuota, SfxArchetype, SfxGenerator, ShareMode, SoftClipMode, SynthSequencer,
+    VoicePlayParams, WindowsCaptureOptions, encode_mixer_wav_pcm16, encode_mml_wav_pcm16,
+    encode_sfx_wav_pcm16, encode_synth_wav_pcm16, encode_wav_pcm16,
+    fill_stream_from_chiptune_sequencer, is_alsa_output_implemented, is_native_output_implemented,
+    is_pulse_output_implemented, is_wasapi_output_implemented, parse_mml_song_with_quota,
+    write_mixer_wav_f32_file, write_mml_wav_f32_file, write_sfx_wav_f32_file,
+    write_synth_wav_f32_file, write_wav_f32_file,
 };
 
 #[used]
@@ -202,6 +203,13 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
     let cap_hw_opts = black_box(
         AudioCaptureOptions::new()
             .with_target(CaptureTarget::Hardware)
+            .with_capture_mode(CaptureMode::Loopback)
+            .with_drive_mode(DriveMode::Polling)
+            .with_windows(
+                WindowsCaptureOptions::new()
+                    .with_share_mode(ShareMode::Shared)
+                    .with_drive_mode_override(DriveMode::EventAsync),
+            )
             .with_fallback_policy(DeviceFallbackPolicy::FallbackToNull),
     );
     if let Ok(mut cap_hw) = AudioCaptureStream::create(&cap_hw_opts) {
@@ -210,6 +218,18 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         let _ = black_box(cap_hw.resume());
         cap_hw.simulate_disconnect();
         cap_hw.close();
+    }
+    let cap_mic_opts = black_box(
+        AudioCaptureOptions::new()
+            .with_target(CaptureTarget::Hardware)
+            .with_capture_mode(CaptureMode::Microphone)
+            .with_drive_mode(DriveMode::Polling)
+            .with_windows(WindowsCaptureOptions::new().with_share_mode(ShareMode::Shared))
+            .with_fallback_policy(DeviceFallbackPolicy::ReturnError),
+    );
+    if let Ok(mut cap_mic) = AudioCaptureStream::create(&cap_mic_opts) {
+        let _ = black_box(cap_mic.active_backend());
+        cap_mic.close();
     }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)

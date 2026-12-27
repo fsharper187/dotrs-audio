@@ -55,6 +55,7 @@ pub struct ParsedMixFormat {
     pub stream_format: PalStreamFormat,
     pub encoding: DeviceWireEncoding,
     pub block_align: usize,
+    pub valid_bits_per_sample: u16,
 }
 
 fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
@@ -116,9 +117,9 @@ pub unsafe fn parse_mix_format_ptr(
         return Err(PalError::QuotaExceeded);
     }
 
-    let is_float = match format_tag {
-        WAVE_FORMAT_PCM => false,
-        WAVE_FORMAT_IEEE_FLOAT => true,
+    let (is_float, valid_bits_per_sample) = match format_tag {
+        WAVE_FORMAT_PCM => (false, bits_per_sample),
+        WAVE_FORMAT_IEEE_FLOAT => (true, bits_per_sample),
         WAVE_FORMAT_EXTENSIBLE => {
             if cb_size < EXTENSIBLE_MIN_CB_SIZE {
                 return Err(PalError::UnsupportedFormat);
@@ -126,11 +127,17 @@ pub unsafe fn parse_mix_format_ptr(
             let ext = unsafe {
                 core::slice::from_raw_parts(raw_ptr.cast::<u8>(), WAVEFORMATEXTENSIBLE_BYTES)
             };
+            let raw_valid = read_u16_le(ext, 18).ok_or(PalError::UnsupportedFormat)?;
+            let valid_bits = if raw_valid == 0 {
+                bits_per_sample
+            } else {
+                raw_valid
+            };
             let subformat = ext.get(24..40).ok_or(PalError::UnsupportedFormat)?;
             if subformat == SUBTYPE_IEEE_FLOAT_LE {
-                true
+                (true, valid_bits)
             } else if subformat == SUBTYPE_PCM_LE {
-                false
+                (false, valid_bits)
             } else {
                 return Err(PalError::UnsupportedFormat);
             }
@@ -138,11 +145,20 @@ pub unsafe fn parse_mix_format_ptr(
         _ => return Err(PalError::UnsupportedFormat),
     };
 
+    if is_float {
+        if valid_bits_per_sample != 32 {
+            return Err(PalError::UnsupportedFormat);
+        }
+    } else if valid_bits_per_sample < 2 || valid_bits_per_sample > bits_per_sample {
+        return Err(PalError::UnsupportedFormat);
+    }
+
     let encoding = classify_encoding(is_float, bits_per_sample, channels, block_align)?;
     Ok(ParsedMixFormat {
         stream_format: PalStreamFormat::new(sample_rate, channels, encoding.to_pal_sample_format()),
         encoding,
         block_align: block_align as usize,
+        valid_bits_per_sample,
     })
 }
 
@@ -265,6 +281,92 @@ pub fn encode_f32_to_device_bytes(
             for (dst, &sample) in out_bytes.chunks_exact_mut(4).zip(samples.iter()) {
                 let bytes = sample_f32_to_i32_le(sample);
                 dst.copy_from_slice(&bytes);
+            }
+        }
+    }
+}
+
+const fn normalize_capture_float32(sample: f32) -> f32 {
+    if !sample.is_finite() || sample == 0.0 {
+        return f32::from_bits(0);
+    }
+    if sample > 64.0 {
+        64.0
+    } else if sample < -64.0 {
+        -64.0
+    } else {
+        sample
+    }
+}
+
+const fn pcm_valid_bits_scale(valid_bits: u16, container_bits: u16) -> (u32, f64) {
+    let clamped = if valid_bits < 2 {
+        2
+    } else if valid_bits > container_bits {
+        container_bits
+    } else {
+        valid_bits
+    };
+    let shift = (container_bits as u32).saturating_sub(clamped as u32);
+    let denom = 1u64 << ((clamped.saturating_sub(1)) as u32);
+    (shift, 1.0f64 / (denom as f64))
+}
+
+/// WASAPI デバイス受信バイト列を正規化 `f32` サンプル列へ変換します。
+pub fn decode_device_bytes_to_f32(
+    encoding: DeviceWireEncoding,
+    valid_bits_per_sample: u16,
+    in_bytes: &[u8],
+    out_samples: &mut [f32],
+) {
+    match encoding {
+        DeviceWireEncoding::Float32 => {
+            for (src, dst) in in_bytes.chunks_exact(4).zip(out_samples.iter_mut()) {
+                if let [b0, b1, b2, b3] = *src {
+                    let raw = f32::from_le_bytes([b0, b1, b2, b3]);
+                    *dst = normalize_capture_float32(raw);
+                }
+            }
+        }
+        DeviceWireEncoding::Pcm16 => {
+            let (shift, scale) = pcm_valid_bits_scale(valid_bits_per_sample, 16);
+            for (src, dst) in in_bytes.chunks_exact(2).zip(out_samples.iter_mut()) {
+                if let [b0, b1] = *src {
+                    let raw = (i16::from_le_bytes([b0, b1]) as i32) >> shift;
+                    *dst = if raw == 0 {
+                        f32::from_bits(0)
+                    } else {
+                        clamp_sample_f32(((raw as f64) * scale) as f32)
+                    };
+                }
+            }
+        }
+        DeviceWireEncoding::Pcm24Packed => {
+            let (shift, scale) = pcm_valid_bits_scale(valid_bits_per_sample, 24);
+            for (src, dst) in in_bytes.chunks_exact(3).zip(out_samples.iter_mut()) {
+                if let [b0, b1, b2] = *src {
+                    let packed = (b0 as i32) | ((b1 as i32) << 8) | ((b2 as i32) << 16);
+                    let raw24 = (packed << 8) >> 8;
+                    let raw = raw24 >> shift;
+                    *dst = if raw == 0 {
+                        f32::from_bits(0)
+                    } else {
+                        clamp_sample_f32(((raw as f64) * scale) as f32)
+                    };
+                }
+            }
+        }
+        DeviceWireEncoding::Pcm32 => {
+            let (shift, scale) = pcm_valid_bits_scale(valid_bits_per_sample, 32);
+            for (src, dst) in in_bytes.chunks_exact(4).zip(out_samples.iter_mut()) {
+                if let [b0, b1, b2, b3] = *src {
+                    let raw = i32::from_le_bytes([b0, b1, b2, b3]) >> shift;
+                    *dst = if raw == 0 {
+                        f32::from_bits(0)
+                    } else {
+                        clamp_sample_f32(((raw as f64) * scale) as f32)
+                    };
+                }
             }
         }
     }

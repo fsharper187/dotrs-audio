@@ -1,55 +1,106 @@
-use crate::backend::{PalBackendStatus, PalError, PalShareMode, PalStreamFormat};
-use crate::capture::PalCaptureConfig;
+use alloc::boxed::Box;
+use alloc::sync::Arc;
+use core::ffi::c_void;
+use core::sync::atomic::Ordering;
 
-/// Windows WASAPI 録音バックエンド（v0.0.9 スタブ）。
+use crate::backend::{PalBackendStatus, PalError, PalShareMode, PalStreamFormat};
+use crate::capture::{PalCaptureConfig, PalCaptureSinkFactory};
+use crate::windows_capture_worker::{CaptureWorkerStartPayload, capture_worker_thread_entry};
+use crate::windows_com::{CreateThread, WorkerThreadGuard};
+use crate::windows_worker::{
+    CMD_PAUSE, CMD_RUN, CMD_STOP, STATUS_CLOSED, STATUS_DISCONNECTED, STATUS_PAUSED,
+    WindowsSharedState,
+};
+
+const CONTROL_ACK_TIMEOUT_MS: u32 = 200;
+const INIT_TIMEOUT_MS: u32 = 5_000;
+const CLOSE_JOIN_TIMEOUT_MS: u32 = 5_000;
+
+/// Windows WASAPI 共有モード録音バックエンドです（専用 MTA ワーカースレッドを RAII 管理）。
 pub struct WindowsCaptureBackend {
     format: PalStreamFormat,
-    status: PalBackendStatus,
+    shared: Arc<WindowsSharedState>,
+    thread: Option<WorkerThreadGuard>,
 }
 
 impl WindowsCaptureBackend {
-    /// ストリーム形式を返します。
+    /// デバイス側で確定したストリーム形式を返します。
     pub const fn format(&self) -> PalStreamFormat {
         self.format
     }
 
-    /// 現在の稼働状態を返します。
-    pub const fn status(&self) -> PalBackendStatus {
-        self.status
+    /// 現在のバックエンド稼働状態を返します。
+    pub fn status(&self) -> PalBackendStatus {
+        self.shared.status()
     }
 
-    /// 累計キャプチャ済みフレーム数を返します。
-    pub const fn captured_frames(&self) -> u64 {
-        0
+    /// 累計キャプチャ済みデバイスフレーム数を返します。
+    pub fn captured_frames(&self) -> u64 {
+        self.shared.rendered_frames.load(Ordering::Acquire)
     }
 
-    /// 実機未実装スタブのためエラーを返します。
+    /// 非同期キャプチャ駆動のため、直接読み出し呼び出しには状態に応じたエラーまたは `0` を返します。
     pub fn read_interleaved_f32(&mut self, _out_samples: &mut [f32]) -> Result<usize, PalError> {
-        Err(PalError::BackendUnavailable)
+        match self.shared.status() {
+            PalBackendStatus::Disconnected | PalBackendStatus::Closed => {
+                Err(PalError::StreamDisconnected)
+            }
+            PalBackendStatus::Running | PalBackendStatus::Paused => Ok(0),
+        }
     }
 
-    /// 一時停止要求を処理します。
+    /// WASAPI 録音を一時停止します。
     pub fn pause(&mut self) {
-        if self.status == PalBackendStatus::Running {
-            self.status = PalBackendStatus::Paused;
+        let cur = self.shared.worker_status.load(Ordering::Acquire);
+        if cur == STATUS_CLOSED || cur == STATUS_DISCONNECTED {
+            return;
         }
+        self.shared
+            .desired_command
+            .store(CMD_PAUSE, Ordering::Release);
+        self.shared.control_event.set();
+        let _ = self.shared.ack_event.wait(CONTROL_ACK_TIMEOUT_MS);
     }
 
-    /// 再開要求を処理します。
+    /// 一時停止中の WASAPI 録音を再開します。
     pub fn resume(&mut self) {
-        if self.status == PalBackendStatus::Paused {
-            self.status = PalBackendStatus::Running;
+        let cur = self.shared.worker_status.load(Ordering::Acquire);
+        if cur == STATUS_CLOSED || cur == STATUS_DISCONNECTED || cur != STATUS_PAUSED {
+            return;
         }
+        self.shared
+            .desired_command
+            .store(CMD_RUN, Ordering::Release);
+        self.shared.control_event.set();
+        let _ = self.shared.ack_event.wait(CONTROL_ACK_TIMEOUT_MS);
     }
 
-    /// バックエンドを閉じます。
+    /// ワーカースレッドを上限タイムアウト付きで停止・待機し、全 OS リソースを解放します。
     pub fn close(&mut self) {
-        self.status = PalBackendStatus::Closed;
+        self.shared
+            .desired_command
+            .store(CMD_STOP, Ordering::Release);
+        self.shared.control_event.set();
+        if let Some(mut thread) = self.thread.take() {
+            thread.join_and_close_timeout(CLOSE_JOIN_TIMEOUT_MS);
+        }
+        self.shared
+            .worker_status
+            .store(STATUS_CLOSED, Ordering::Release);
     }
 }
 
-/// Windows ハードウェア録音を開きます（v0.0.9 は実機スタブのため `BackendUnavailable`）。
-pub fn open_hardware_capture(config: &PalCaptureConfig) -> Result<WindowsCaptureBackend, PalError> {
+impl Drop for WindowsCaptureBackend {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Windows WASAPI 共有モードハードウェア録音を開きます。
+pub fn open_hardware_capture_with_sink(
+    config: &PalCaptureConfig,
+    build_sink: PalCaptureSinkFactory,
+) -> Result<WindowsCaptureBackend, PalError> {
     let fmt = config.format();
     if fmt.sample_rate() == 0 || fmt.channels() == 0 || config.buffer_frames() == 0 {
         return Err(PalError::InvalidConfig);
@@ -60,7 +111,45 @@ pub fn open_hardware_capture(config: &PalCaptureConfig) -> Result<WindowsCapture
     if config.windows_share_mode() == PalShareMode::Exclusive {
         return Err(PalError::UnsupportedFormat);
     }
-    let _drive_mode = config.windows_drive_mode();
-    let _capture_mode = config.windows_capture_mode();
-    Err(PalError::BackendUnavailable)
+
+    let shared = Arc::new(WindowsSharedState::create()?);
+    let payload = Box::new(CaptureWorkerStartPayload {
+        shared: Arc::clone(&shared),
+        config: *config,
+        build_sink,
+    });
+    let raw_payload = Box::into_raw(payload).cast::<c_void>();
+
+    let raw_thread = unsafe {
+        CreateThread(
+            core::ptr::null_mut(),
+            0,
+            capture_worker_thread_entry,
+            raw_payload,
+            0,
+            core::ptr::null_mut(),
+        )
+    };
+    let Some(mut thread) = WorkerThreadGuard::from_raw(raw_thread) else {
+        unsafe {
+            drop(Box::from_raw(
+                raw_payload.cast::<CaptureWorkerStartPayload>(),
+            ));
+        }
+        return Err(PalError::DeviceUnavailable);
+    };
+
+    match shared.wait_init_result_timeout(INIT_TIMEOUT_MS) {
+        Ok(actual_format) => Ok(WindowsCaptureBackend {
+            format: actual_format,
+            shared,
+            thread: Some(thread),
+        }),
+        Err(err) => {
+            shared.desired_command.store(CMD_STOP, Ordering::Release);
+            shared.control_event.set();
+            thread.join_and_close_timeout(CLOSE_JOIN_TIMEOUT_MS);
+            Err(err)
+        }
+    }
 }
