@@ -287,7 +287,7 @@ impl VorbisDecoderCore {
                     prev_bs = Some(bs);
                     if produced_raw > 0 && pkt.granule_position >= 0 {
                         let g = pkt.granule_position as u64;
-                        if g < produced_raw {
+                        if !pkt.is_eos && g < produced_raw {
                             core.initial_trim_frames = produced_raw.saturating_sub(g);
                         }
                         break;

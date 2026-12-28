@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.9)
+# dotrs-audio (v0.1.10)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.9：Phase C 第 10 弾）
+## 主な特徴（v0.1.10：Phase C 第 11 弾）
+
+- **Xiph.Org Vorbis I ＆ Ogg Vorbis I ストリーミングエンコーダ統合（`vorbis` / `codec-vorbis`）**
+  - **LSB-first ビットパッカ・完全ハフマン木・2D Lattice VQ**：`VorbisBitWriter`、`vorbis_float32_pack`（純粋整数ビット演算・0 ULP）、Kraft 等式厳密満足の完全ハフマン木 5 帳（Floor 1 スカラ・Residue 分類・3 段 17×17 Lattice VQ）をクリーンルーム実装。
+  - **4 形状ハイブリッド窓・高速順方向 MDCT・過渡検出**：`dotrs::System::MathF` ベース `O(N log N)` `VorbisMdct`（`VorbisImdct` 転置・Unity Gain `1.0`）、短長ブロック自動切替（既定 `256 / 2048`）、Bark 節点 Floor 1 フィッティング（ピーク持ち上げ・デコーダ同一曲線再合成）、Square-Polar ステレオ結合（2ch `Residue Type 2` / その他 `Type 1`）、品質スケーリング（`-0.1..=1.0`）を完備。
+  - **サンプル精度ギャップレス `OggVorbisEncoder<W>`（`AudioEncoder` 実装）**：BOS 単独 Packet 1・Packet 3 直後フラッシュ境界、$t=0$ プライミング＆EOS `granule_position` 厳密トリム、`VorbisComment` ＆ゲーム用ループタグ（`LOOPSTART` / `LOOPLENGTH` / `LOOPEND`）、およびファサード `encode_vorbis_bytes` / `encode_vorbis_file` / `write_vorbis_file_with_options` を提供。
+
+## 継承機能（v0.1.9：Phase C 第 10 弾）
 
 - **Opus（IETF RFC 6716 / RFC 8251）パケットエンコーダ ＆ RFC 7845 Ogg Opus ストリーミングエンコーダ統合（`opus` / `codec-opus`）**
   - **双方向 `OpusRangeEncoder` ＆ 全 3 モード・全 32 TOC 構成**：`RangeDecoder` と完全鏡像の前方算術レンジ符号＋後方生ビット共有（VBR 最小サイズ確定・CBR 固定長パディング確定・1/8 bit `tell_frac`）、SILK-only（閉ループ LTP/LPC・2 段 NLSF VQ・Shell 符号化・LBRR In-band FEC）、CELT-only（120 サンプル TDAC 順方向 MDCT・21 eBands・高速 PVQ + CWRS）、Hybrid（単一レンジコーダ協調・40 サンプル遅延整合）をクリーンルーム実装。
@@ -626,6 +633,28 @@ pub fn roundtrip_opus_ogg(pcm_48k: &[f32]) -> Result<usize, dotrs_audio::AudioEr
         .with_loop_length(1_920);
     let ogg = encode_opus_bytes_with_options(pcm_48k, 48_000, 2, &opts, &aq)?;
     let (_info, _loop_info, decoded) = decode_opus_bytes_with_loop(&ogg, &aq)?;
+    Ok(decoded.len())
+}
+```
+
+### Ogg Vorbis I エンコード・ギャップレス往復・ループタグ例（v0.1.10）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    VorbisBlockMode, VorbisEncodeOptions, decode_vorbis_bytes_with_loop,
+    encode_vorbis_bytes_with_options,
+};
+
+pub fn roundtrip_vorbis_ogg(pcm_48k: &[f32]) -> Result<usize, dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let opts = VorbisEncodeOptions::new()
+        .with_quality(0.5f32)
+        .with_block_mode(VorbisBlockMode::Auto)
+        .with_comment("TITLE", "demo")
+        .with_loop_region(1_024, 4_096);
+    let ogg = encode_vorbis_bytes_with_options(pcm_48k, 48_000, 2, &opts, &aq)?;
+    let (_info, _loop_info, decoded) = decode_vorbis_bytes_with_loop(&ogg, &aq)?;
     Ok(decoded.len())
 }
 ```

@@ -341,6 +341,66 @@ impl VorbisFloor1 {
         self.rangebits
     }
 
+    #[cfg(feature = "vorbis")]
+    pub(crate) fn from_encoder_posts(rangebits: u8, x_posts: &[u16]) -> CodecResult<Self> {
+        let count = x_posts.len();
+        if !(2..=VORBIS_FLOOR1_MAX_POSTS).contains(&count) {
+            return Err(CodecError::from_kind(CodecErrorKind::InvalidParameter));
+        }
+        let mut x_list = [0u16; VORBIS_FLOOR1_MAX_POSTS];
+        for (i, &x) in x_posts.iter().enumerate() {
+            if let Some(dst) = x_list.get_mut(i) {
+                *dst = x;
+            }
+        }
+        let internal_count = count.saturating_sub(2);
+        let mut partition_class_list = [0u8; 32];
+        for slot in partition_class_list.iter_mut().take(internal_count) {
+            *slot = 0;
+        }
+        let mut classes = [Floor1Class {
+            dimensions: 0,
+            subclasses: 0,
+            masterbook: 0,
+            subclass_books: [-1; 8],
+        }; 16];
+        if let Some(c0) = classes.first_mut() {
+            *c0 = Floor1Class {
+                dimensions: 1,
+                subclasses: 0,
+                masterbook: 0,
+                subclass_books: [0, -1, -1, -1, -1, -1, -1, -1],
+            };
+        }
+        let (low_neighbors, high_neighbors, sorted_indices) =
+            compute_floor1_topology(&x_list, count);
+        Ok(Self {
+            partitions: internal_count as u8,
+            partition_class_list,
+            classes,
+            multiplier: 1,
+            range: 256,
+            rangebits,
+            values: count,
+            x_list,
+            low_neighbors,
+            high_neighbors,
+            sorted_indices,
+        })
+    }
+
+    pub(crate) fn post_x(&self, idx: usize) -> u16 {
+        self.x_list.get(idx).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn low_neighbor(&self, idx: usize) -> usize {
+        self.low_neighbors.get(idx).copied().unwrap_or(0) as usize
+    }
+
+    pub(crate) fn high_neighbor(&self, idx: usize) -> usize {
+        self.high_neighbors.get(idx).copied().unwrap_or(1) as usize
+    }
+
     /// `post_y` 配列（未アンフォールド）から線形 Floor カーブを合成します。
     pub fn synthesize_from_post_y(
         &self,

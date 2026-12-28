@@ -78,8 +78,15 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   square-polar inverse channel coupling, fast IMDCT with Vorbis slope windows
   and long/short overlap-add transitions, EOS sample trimming, chained stream
   handling, and Vorbis Comment game loop tags (`LOOPSTART` / `LOOPLENGTH` /
-  `LOOPEND`). No GPL, LGPL, AGPL, or MPL licensed code was read, referenced, or
-  copied.
+  `LOOPEND`). Also includes the clean-room Ogg Vorbis I streaming encoder
+  (`VorbisBitWriter`, pure-integer `float32_pack`, complete Kraft-exact Huffman
+  codebooks with 2D lattice VQ lookup type 1 cascades, fast `O(N log N)` forward
+  MDCT with 4-shape hybrid windows and transient switching, Bark-spaced Floor 1
+  fitting and delta folding with decoder-identical curve resynthesis,
+  square-polar stereo coupling, Residue Types 1/2 multi-pass encoding, header
+  page isolation per Appendix A.2, sample-accurate EOS granule trimming, and
+  game loop metadata serialization). No GPL, LGPL, AGPL, or MPL licensed code
+  was read, referenced, or copied.
 - **IETF RFC 7845 §3–5** (*Ogg Encapsulation for the Opus Audio Codec*):
   Clean-room implementation of `OpusHead` identification header parsing and
   serialization (version 1..=15 validation, channels, `pre_skip`,

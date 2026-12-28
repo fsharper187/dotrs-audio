@@ -523,6 +523,36 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         "__vorbis_probe__.ogg",
         &aq,
     ));
+    let mut vbw = dotrs_audio::codec::VorbisBitWriter::new();
+    vbw.write_bits(0x05, 3);
+    let _ = black_box(vbw.into_bytes());
+    let _ = black_box(dotrs_audio::codec::vorbis_float32_pack(1.0f32));
+    if let Ok(vmdct) = dotrs_audio::codec::VorbisMdct::create(64) {
+        let time_in = [0.0f32; 64];
+        let mut re = [0.0f32; 16];
+        let mut im = [0.0f32; 16];
+        let mut wc = [0.0f32; 32];
+        let mut spec_out = [0.0f32; 32];
+        vmdct.transform(&time_in, &mut re, &mut im, &mut wc, &mut spec_out);
+        let _ = black_box(spec_out.first());
+    }
+    let vorbis_enc_opts = dotrs_audio::codec::VorbisEncodeOptions::new()
+        .with_quality(0.5f32)
+        .with_loop_region(0, 64);
+    let _ = black_box(dotrs_audio::codec::encode_vorbis_bytes_with_options(
+        &codec_wave,
+        48_000,
+        1,
+        &vorbis_enc_opts,
+        &aq,
+    ));
+    let _ = black_box(dotrs_audio::codec::encode_vorbis_file(
+        "__vorbis_enc_probe__.ogg",
+        &codec_wave,
+        48_000,
+        1,
+        &aq,
+    ));
     let mp3_opts = dotrs_audio::codec::Mp3DecodeOptions::new()
         .with_gapless_trim(true)
         .with_quota(dotrs_audio::codec::CodecQuota::new());

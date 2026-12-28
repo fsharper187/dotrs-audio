@@ -31,6 +31,8 @@ mod test_codec_opus_stream;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
 mod test_codec_vorbis_core;
+mod test_codec_vorbis_enc_core;
+mod test_codec_vorbis_enc_stream;
 mod test_codec_vorbis_math;
 mod test_codec_vorbis_stream;
 mod test_codec_vorbis_synth;
@@ -698,6 +700,38 @@ const TEST_CASES: &[(&str, TestFn)] = &[
     (
         "Opus エンコーダ 3 環境 0 ULP 完全一致ダイジェスト検証",
         test_codec_opus_enc_stream::test_opus_encoder_three_env_zero_ulp_digests,
+    ),
+    (
+        "Vorbis エンコーダ BitWriter・完全木・ヘッダ・Ogg 境界検証",
+        test_codec_vorbis_enc_core::test_vorbis_bitwriter_codebooks_and_headers,
+    ),
+    (
+        "Vorbis エンコーダ 高速順方向 MDCT・4 形状窓 Unity Gain 検証",
+        test_codec_vorbis_enc_core::test_vorbis_mdct_unity_gain_and_four_windows,
+    ),
+    (
+        "Vorbis エンコーダ Floor 1 フィッティング・Square-Polar 結合検証",
+        test_codec_vorbis_enc_core::test_vorbis_floor1_fitting_and_square_polar_coupling,
+    ),
+    (
+        "Vorbis エンコーダ 音響忠実度・品質単調性・多ch/多レート検証",
+        test_codec_vorbis_enc_core::test_vorbis_acoustic_fidelity_quality_and_multichannel,
+    ),
+    (
+        "Vorbis エンコーダ ギャップレス総フレーム一致・分割投入検証",
+        test_codec_vorbis_enc_stream::test_vorbis_gapless_exact_frame_counts_and_chunking,
+    ),
+    (
+        "Vorbis エンコーダ 過渡短長ブロック自動切替・0 ULP シーク検証",
+        test_codec_vorbis_enc_stream::test_vorbis_transient_block_switching_and_seeking,
+    ),
+    (
+        "Vorbis エンコーダ コメント・ループタグ・ファサード・異常系防御検証",
+        test_codec_vorbis_enc_stream::test_vorbis_comments_loop_tags_facade_file_and_defense,
+    ),
+    (
+        "Vorbis エンコーダ 3 環境 0 ULP 完全一致ダイジェスト検証",
+        test_codec_vorbis_enc_stream::test_vorbis_encoder_three_env_zero_ulp_digests,
     ),
 ];
 

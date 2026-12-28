@@ -129,7 +129,7 @@ impl<W: CodecWrite> OggMuxer<W> {
     }
 
     /// 既に書き出し済みのヘッダページ群に継続する形でマルチプレクサを構築します。
-    #[cfg(feature = "opus")]
+    #[cfg(any(feature = "opus", feature = "vorbis"))]
     pub(crate) fn resume_after_headers(
         writer: W,
         options: OggMuxOptions,
