@@ -85,6 +85,8 @@ pub mod synth_bridge;
 
 mod capture_open;
 mod capture_pipeline;
+#[cfg(feature = "codec-alac")]
+mod codec_bridge_alac;
 #[cfg(feature = "codec-vorbis")]
 mod codec_bridge_vorbis;
 mod render_pipeline;

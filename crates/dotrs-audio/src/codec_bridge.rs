@@ -1,3 +1,17 @@
+#[cfg(feature = "codec-alac")]
+pub use crate::codec_bridge_alac::{
+    decode_caf_bytes, decode_caf_bytes_to_f32, decode_caf_bytes_to_i32, decode_m4a_bytes,
+    decode_m4a_bytes_to_f32, decode_m4a_bytes_to_i32, encode_caf_bytes,
+    encode_caf_bytes_with_options, encode_caf_i32_with_options, encode_m4a_bytes,
+    encode_m4a_bytes_with_options, encode_m4a_i32_with_options, probe_m4a_bytes_with_quota,
+};
+#[cfg(all(feature = "codec-alac", feature = "fs"))]
+pub use crate::codec_bridge_alac::{
+    decode_caf_file, decode_caf_file_to_f32, decode_caf_file_to_i32, decode_m4a_file,
+    decode_m4a_file_to_f32, decode_m4a_file_to_i32, encode_caf_file, encode_m4a_file,
+    probe_m4a_file_with_quota, write_caf_file_with_options, write_caf_i32_file_with_options,
+    write_m4a_file_with_options, write_m4a_i32_file_with_options,
+};
 #[cfg(feature = "codec-vorbis")]
 pub use crate::codec_bridge_vorbis::{
     decode_vorbis_bytes_to_f32, decode_vorbis_bytes_with_loop, encode_vorbis_bytes,

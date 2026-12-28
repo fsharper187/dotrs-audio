@@ -20,6 +20,20 @@ pub use crate::codec_bridge::{
     decode_audio_bytes_to_f32, fill_stream_from_decoder, map_codec_error, pump_decoder_to_stream,
     quota_to_codec_quota,
 };
+#[cfg(feature = "codec-alac")]
+pub use crate::codec_bridge::{
+    decode_caf_bytes, decode_caf_bytes_to_f32, decode_caf_bytes_to_i32, decode_m4a_bytes,
+    decode_m4a_bytes_to_f32, decode_m4a_bytes_to_i32, encode_caf_bytes,
+    encode_caf_bytes_with_options, encode_caf_i32_with_options, encode_m4a_bytes,
+    encode_m4a_bytes_with_options, encode_m4a_i32_with_options, probe_m4a_bytes_with_quota,
+};
+#[cfg(all(feature = "codec-alac", feature = "fs"))]
+pub use crate::codec_bridge::{
+    decode_caf_file, decode_caf_file_to_f32, decode_caf_file_to_i32, decode_m4a_file,
+    decode_m4a_file_to_f32, decode_m4a_file_to_i32, encode_caf_file, encode_m4a_file,
+    probe_m4a_file_with_quota, write_caf_file_with_options, write_caf_i32_file_with_options,
+    write_m4a_file_with_options, write_m4a_i32_file_with_options,
+};
 #[cfg(feature = "codec-flac")]
 pub use crate::codec_bridge::{decode_flac_bytes_to_f32, decode_flac_bytes_to_i32};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
@@ -66,6 +80,25 @@ pub use dotrs_audio_codec::{
     IMA4_SAMPLES_PER_PACKET, decode_ieee80_f64, decode_ieee80_sample_rate, encode_aiff_bytes_f32,
     encode_aiff_bytes_f64, encode_aiff_bytes_i16, encode_aiff_bytes_i32, encode_ieee80_f64,
     encode_ieee80_u32,
+};
+#[cfg(feature = "codec-alac")]
+pub use dotrs_audio_codec::{
+    ALAC_CHANNEL_LAYOUT_INFO_BYTES, ALAC_DEFAULT_FRAME_LENGTH, ALAC_DEFAULT_KB,
+    ALAC_DEFAULT_MAX_RUN, ALAC_DEFAULT_MB, ALAC_DEFAULT_PB, ALAC_MAX_CHANNELS,
+    ALAC_MAX_FRAME_LENGTH, ALAC_SPECIFIC_CONFIG_BYTES, AlacBitReader, AlacBitWriter,
+    AlacChannelLayoutTag, AlacChannelOrder, AlacConfig, AlacEncodeOptions, AlacPacketDecoder,
+    AlacPacketEncoder, BmffBoxHeader, CAF_DESC_CHUNK_BYTES, CAF_LPCM_FLAG_IS_FLOAT,
+    CAF_LPCM_FLAG_IS_LITTLE_ENDIAN, CAF_MAGIC, CAF_PAKT_HEADER_BYTES, CAF_VARINT_MAX_BYTES,
+    CAF_VERSION, CafAudioDescription, CafDecoder, CafEncodeOptions, CafEncoder, CafOutputEncoding,
+    CafPacketTable, ElstEntry, M4A_MAX_BOX_DEPTH, M4aDecoder, M4aEncodeOptions, M4aEncoder,
+    M4aTrackInfo, ParsedAudioTrack, ParsedCafContainer, StscEntry, SttsEntry, combine_shifted_lsb,
+    decode_caf_bytes_f32, decode_caf_bytes_i16, decode_caf_bytes_i32, decode_caf_i32,
+    decode_m4a_bytes_f32, decode_m4a_bytes_i16, decode_m4a_bytes_i32, decode_m4a_i32,
+    encode_caf_bytes_f32, encode_caf_bytes_i16, encode_caf_i32, encode_caf_varint_u64,
+    encode_m4a_bytes_f32, encode_m4a_bytes_i16, encode_m4a_i32, mix_stereo_pair,
+    parse_caf_container, parse_caf_pakt, parse_moov_audio_tracks, probe_m4a_tracks,
+    probe_m4a_tracks_core, probe_m4a_tracks_from_bytes, read_box_header, read_caf_varint_u64,
+    sign_extend, split_shifted_lsb, standard_slot_to_pcm, unmix_stereo_pair, validate_alac_config,
 };
 #[cfg(feature = "codec-mp3")]
 pub use dotrs_audio_codec::{
@@ -189,6 +222,12 @@ pub use dotrs_audio_codec::{
 };
 #[cfg(any(feature = "codec-aiff", feature = "codec-au", feature = "codec-wav"))]
 pub use dotrs_audio_codec::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
+#[cfg(all(feature = "codec-alac", feature = "fs"))]
+pub use dotrs_audio_codec::{
+    decode_caf_file_f32, decode_caf_file_i32, decode_m4a_file_f32, decode_m4a_file_i32,
+    probe_m4a_tracks_from_file, write_caf_file_f32, write_caf_file_i32, write_m4a_file_f32,
+    write_m4a_file_i32,
+};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 pub use dotrs_audio_codec::{
     decode_flac_file_f32, decode_flac_file_i16, decode_flac_file_i32, write_flac_file_f32,

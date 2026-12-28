@@ -619,6 +619,47 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         1,
         &aq,
     ));
+    let alac_cfg = dotrs_audio::codec::AlacConfig::new(48_000, 2, 24).with_frame_length(64);
+    let alac_opts = dotrs_audio::codec::AlacEncodeOptions::new().with_frame_length(64);
+    if let Ok(mut aenc) = dotrs_audio::codec::AlacPacketEncoder::create(alac_cfg, &alac_opts) {
+        let mut apkt = alloc::vec::Vec::new();
+        let pcm_alac = [0i32; 16];
+        let _ = black_box(aenc.encode_packet_i32(&pcm_alac, &mut apkt));
+        if let Ok(mut adec) = dotrs_audio::codec::AlacPacketDecoder::create(
+            alac_cfg,
+            &dotrs_audio::codec::CodecQuota::new(),
+        ) {
+            let mut out_alac = [0i32; 16];
+            let _ = black_box(adec.decode_packet_i32(&apkt, &mut out_alac));
+        }
+    }
+    let caf_opts = dotrs_audio::codec::CafEncodeOptions::new(48_000, 2)
+        .with_alac_bit_depth(24)
+        .with_alac_options(alac_opts);
+    if let Ok(caf_bytes) = dotrs_audio::codec::encode_caf_bytes_with_options(&codec_wave, &caf_opts)
+    {
+        let _ = black_box(dotrs_audio::codec::decode_caf_bytes_to_f32(&caf_bytes, &aq));
+    }
+    let _ = black_box(dotrs_audio::codec::write_caf_file_with_options(
+        "__caf_probe__.caf",
+        &codec_wave,
+        &caf_opts,
+    ));
+    let m4a_opts = dotrs_audio::codec::M4aEncodeOptions::new(48_000, 2)
+        .with_bit_depth(24)
+        .with_alac_options(alac_opts);
+    if let Ok(m4a_bytes) = dotrs_audio::codec::encode_m4a_bytes_with_options(&codec_wave, &m4a_opts)
+    {
+        let _ = black_box(dotrs_audio::codec::probe_m4a_bytes_with_quota(
+            &m4a_bytes, &aq,
+        ));
+        let _ = black_box(dotrs_audio::codec::decode_m4a_bytes_to_f32(&m4a_bytes, &aq));
+    }
+    let _ = black_box(dotrs_audio::codec::write_m4a_file_with_options(
+        "__m4a_probe__.m4a",
+        &codec_wave,
+        &m4a_opts,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }

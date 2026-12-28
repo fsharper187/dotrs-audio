@@ -118,6 +118,33 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
 - **IETF RFC 9639 §10** (*FLAC-in-Ogg Mapping*):
   BOS identification header parsing (`\x7FFLAC`, major/minor version, header
   packet count, `fLaC`, and embedded 34-byte `STREAMINFO` attributes).
+- **Apple Lossless Audio Codec (ALAC) Public Specification & Magic Cookie
+  Format** (Apache License 2.0 public documentation):
+  Clean-room Pure Safe Rust implementation of `ALACSpecificConfig` (24-byte
+  big-endian), `ALACChannelLayoutInfo` (`chan`, 24-byte big-endian, standard
+  channel layout tags for 1..=8ch), legacy QuickTime `frma` + `alac` FullBox
+  wrapping, MSB-first bitstream framing (`ID_SCE`, `ID_CPE`, `ID_LFE`,
+  `ID_DSE`, `ID_FIL`, `ID_END`), uncompressed escape frames, 20/24/32-bit
+  shifted LSB separation and recombination, stereo decorrelation (`mix` /
+  `unmix`), dynamic LMS adaptive FIR prediction (`prediction_type` 0 and 15,
+  order 0..=31), and adaptive truncated binary Golomb-Rice coding
+  (`M = 2^k - 1` with zero-run `zmode`). No GPL, LGPL, AGPL, or MPL licensed
+  code was read, referenced, or copied.
+- **Apple Core Audio Format Specification 1.0 (`.caf`)**:
+  Clean-room implementation of `caff` container framing (version 1, no chunk
+  padding), `desc` (`alac` and `lpcm` signed 8/16/24/32-bit BE/LE and IEEE
+  float 32/64-bit BE/LE), `kuki`, `pakt` (MSB-continuation 7-bit big-endian
+  variable-length integers), `chan`, `info`, and `data` (including `-1`
+  EOF-terminated streaming size handling).
+- **ISO/IEC 14496-12 (*ISO Base Media File Format*) / MPEG-4 Audio (`.m4a`)**:
+  Clean-room implementation of 32-bit / 64-bit `largesize` / EOF-terminated
+  box and FullBox parsing, `ftyp`, `moov` (fast-start leading and trailing
+  placement), `mvhd`, `trak`, `tkhd`, `edts` / `elst` (v0/v1), `mdia`, `mdhd`
+  (v0/v1), `hdlr` (`soun` track discovery and extraction), `minf`, `stbl`
+  (`stsd` v0/v1/v2 `AudioSampleEntry`, `stts`, `stsc`, `stsz`, `stz2`, `stco`,
+  `co64`), and streaming `mdat` writer with automatic 64-bit header and `co64`
+  promotion. No GPL, LGPL, AGPL, or MPL licensed code was read, referenced, or
+  copied.
 - **ISO/IEC 11172-3 (MPEG-1 Audio Layer III), ISO/IEC 13818-3 (MPEG-2 LSF Layer
   III), & MPEG-2.5 Extended Sample Rate Specification**:
   Clean-room implementation of MP3 Layer III frame header parsing (all 9 sample

@@ -9,6 +9,10 @@ mod test_alsa;
 mod test_capture;
 mod test_capture_safety;
 mod test_codec_aiff;
+mod test_codec_alac_caf;
+mod test_codec_alac_core;
+mod test_codec_alac_m4a;
+mod test_codec_alac_registry;
 mod test_codec_au;
 mod test_codec_flac;
 mod test_codec_flac_enc;
@@ -753,6 +757,9 @@ fn suite_main() -> i32 {
     let mut failed = 0usize;
 
     for &(name, func) in TEST_CASES {
+        run_case(name, func, &mut passed, &mut failed);
+    }
+    for &(name, func) in test_codec_alac_registry::ALAC_TEST_CASES {
         run_case(name, func, &mut passed, &mut failed);
     }
 

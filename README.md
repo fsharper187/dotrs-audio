@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.10)
+# dotrs-audio (v0.1.11)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.10：Phase C 第 11 弾）
+## 主な特徴（v0.1.11：Phase C 第 12 弾）
+
+- **ALAC（Apple Lossless）＆ CAF / M4A 音声トラック抽出・双方向コーデック統合（`alac` / `codec-alac`）**
+  - **16 / 20 / 24 / 32-bit・1〜8ch 完全可逆双方向変換**：`ALACSpecificConfig`（24B）/ `chan`（24B）/ `alac` FullBox / 旧 `frma+alac` Magic Cookie 解析・生成、MSB-first ビットストリーム（`ID_SCE` / `ID_CPE` / `ID_LFE` / `ID_DSE` / `ID_FIL` / `ID_END`・escape 非圧縮自動退避）、Shifted LSB 分離結合、ステレオ相関除去、動的 LMS 適応 FIR 予測器、Adaptive Golomb-Rice（`M = 2^k - 1` 切断二進・ゼロラン `zmode`）をクリーンルーム実装。
+  - **Apple Core Audio Format（`.caf`）**：`alac` / `lpcm`（signed 8/16/24/32 BE/LE・float 32/64 BE/LE）双方向デコード＆エンコード、7-bit BE 可変長 `pakt`、最終 `data size == -1`、`mPrimingFrames` / `mRemainderFrames` サンプル精度トリミング＆シーク、`info` 辞書対応。
+  - **ISO BMFF / M4A（`.m4a`）**：複数 `trak` からの `soun` 音声トラック列挙・抽出（`probe_m4a_tracks` / `M4aDecoder::open_track`）、前置／後置 `moov`、`stts` / `stsc` / `stsz` / `stz2` / `stco` / `co64` / `elst`、`largesize` 64-bit ボックス、二分探索サンプル精度シーク、`M4aEncoder`（4 GiB 超 `largesize` `mdat`・`co64` 自動昇格）を完備。
+
+## 継承機能（v0.1.10：Phase C 第 11 弾）
 
 - **Xiph.Org Vorbis I ＆ Ogg Vorbis I ストリーミングエンコーダ統合（`vorbis` / `codec-vorbis`）**
   - **LSB-first ビットパッカ・完全ハフマン木・2D Lattice VQ**：`VorbisBitWriter`、`vorbis_float32_pack`（純粋整数ビット演算・0 ULP）、Kraft 等式厳密満足の完全ハフマン木 5 帳（Floor 1 スカラ・Residue 分類・3 段 17×17 Lattice VQ）をクリーンルーム実装。
@@ -656,6 +663,31 @@ pub fn roundtrip_vorbis_ogg(pcm_48k: &[f32]) -> Result<usize, dotrs_audio::Audio
     let ogg = encode_vorbis_bytes_with_options(pcm_48k, 48_000, 2, &opts, &aq)?;
     let (_info, _loop_info, decoded) = decode_vorbis_bytes_with_loop(&ogg, &aq)?;
     Ok(decoded.len())
+}
+```
+
+### ALAC（CAF / M4A）可逆ラウンドトリップ・音声トラック抽出例（v0.1.11）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    CafEncodeOptions, M4aEncodeOptions, decode_caf_bytes_to_i32, decode_m4a_bytes_to_i32,
+    encode_caf_i32_with_options, encode_m4a_i32_with_options, probe_m4a_bytes_with_quota,
+};
+
+pub fn roundtrip_alac_caf_and_m4a(
+    raw_24bit_stereo: &[i32],
+) -> Result<(usize, usize, usize), dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let caf_opts = CafEncodeOptions::new(48_000, 2).with_alac_bit_depth(24);
+    let caf = encode_caf_i32_with_options(raw_24bit_stereo, &caf_opts)?;
+    let (_, caf_dec) = decode_caf_bytes_to_i32(&caf, &aq)?;
+
+    let m4a_opts = M4aEncodeOptions::new(48_000, 2).with_bit_depth(24);
+    let m4a = encode_m4a_i32_with_options(raw_24bit_stereo, &m4a_opts)?;
+    let tracks = probe_m4a_bytes_with_quota(&m4a, &aq)?;
+    let (_, m4a_dec) = decode_m4a_bytes_to_i32(&m4a, &aq)?;
+    Ok((tracks.len(), caf_dec.len(), m4a_dec.len()))
 }
 ```
 

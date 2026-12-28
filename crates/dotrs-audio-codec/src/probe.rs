@@ -186,13 +186,18 @@ pub fn probe_container(header: &[u8]) -> ContainerFormat {
     if header.len() >= 8 && header.get(4..8) == Some(b"ftyp") {
         return ContainerFormat::IsoBmff;
     }
+    if header.len() >= 6
+        && header.get(0..4) == Some(b"caff")
+        && header.get(4..6) == Some(&[0x00, 0x01])
+    {
+        return ContainerFormat::Caf;
+    }
     if header.len() >= 4 {
         match header.get(0..4) {
             Some(b".snd") => return ContainerFormat::Au,
             Some(b"qoaf") => return ContainerFormat::Qoa,
             Some(b"fLaC") => return ContainerFormat::Flac,
             Some(b"OggS") => return ContainerFormat::Ogg,
-            Some(b"caff") => return ContainerFormat::Caf,
             Some(b"wvpk") => return ContainerFormat::WavPack,
             Some(b"MThd") => return ContainerFormat::Smf,
             _ => {}
@@ -258,6 +263,32 @@ pub fn open_decoder<'a>(
             Err(CodecError::new(
                 CodecErrorKind::UnsupportedContainer,
                 "AU / SND 機能（au feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "alac")]
+        ContainerFormat::Caf => {
+            let dec = crate::caf::CafDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "alac"))]
+        ContainerFormat::Caf => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "ALAC / CAF 機能（alac feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "alac")]
+        ContainerFormat::IsoBmff => {
+            let dec = crate::m4a::M4aDecoder::open(reader, quota)?;
+            Ok(Box::new(dec))
+        }
+        #[cfg(not(feature = "alac"))]
+        ContainerFormat::IsoBmff => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "ALAC / M4A 機能（alac feature）が無効です",
             ))
         }
         #[cfg(feature = "flac")]
@@ -394,6 +425,32 @@ pub fn probe_stream(
             Err(CodecError::new(
                 CodecErrorKind::UnsupportedContainer,
                 "AU / SND 機能（au feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "alac")]
+        ContainerFormat::Caf => {
+            let dec = crate::caf::CafDecoder::open(&mut *reader, quota)?;
+            Ok(*dec.stream_info())
+        }
+        #[cfg(not(feature = "alac"))]
+        ContainerFormat::Caf => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "ALAC / CAF 機能（alac feature）が無効です",
+            ))
+        }
+        #[cfg(feature = "alac")]
+        ContainerFormat::IsoBmff => {
+            let dec = crate::m4a::M4aDecoder::open(&mut *reader, quota)?;
+            Ok(*dec.stream_info())
+        }
+        #[cfg(not(feature = "alac"))]
+        ContainerFormat::IsoBmff => {
+            let _ = quota;
+            Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "ALAC / M4A 機能（alac feature）が無効です",
             ))
         }
         #[cfg(feature = "flac")]

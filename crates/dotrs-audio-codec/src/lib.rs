@@ -14,6 +14,15 @@ pub use aiff::{
 pub use aiff::{
     write_aiff_file_f32, write_aiff_file_f64, write_aiff_file_i16, write_aiff_file_i32,
 };
+#[cfg(feature = "alac")]
+pub use alac::{
+    ALAC_CHANNEL_LAYOUT_INFO_BYTES, ALAC_DEFAULT_FRAME_LENGTH, ALAC_DEFAULT_KB,
+    ALAC_DEFAULT_MAX_RUN, ALAC_DEFAULT_MB, ALAC_DEFAULT_PB, ALAC_MAX_CHANNELS,
+    ALAC_MAX_FRAME_LENGTH, ALAC_SPECIFIC_CONFIG_BYTES, AlacBitReader, AlacBitWriter,
+    AlacChannelLayoutTag, AlacChannelOrder, AlacConfig, AlacEncodeOptions, AlacPacketDecoder,
+    AlacPacketEncoder, combine_shifted_lsb, mix_stereo_pair, sign_extend, split_shifted_lsb,
+    standard_slot_to_pcm, unmix_stereo_pair, validate_alac_config,
+};
 #[cfg(feature = "au")]
 pub use au::{
     AU_HEADER_MIN_BYTES, AU_MAGIC, AU_UNKNOWN_SIZE, AuDecoder, AuEncodeOptions, AuEncoder,
@@ -21,6 +30,17 @@ pub use au::{
 };
 #[cfg(all(feature = "au", feature = "fs"))]
 pub use au::{write_au_file_f32, write_au_file_f64, write_au_file_i16, write_au_file_i32};
+#[cfg(feature = "alac")]
+pub use caf::{
+    CAF_DESC_CHUNK_BYTES, CAF_LPCM_FLAG_IS_FLOAT, CAF_LPCM_FLAG_IS_LITTLE_ENDIAN, CAF_MAGIC,
+    CAF_PAKT_HEADER_BYTES, CAF_VARINT_MAX_BYTES, CAF_VERSION, CafAudioDescription, CafDecoder,
+    CafEncodeOptions, CafEncoder, CafOutputEncoding, CafPacketTable, ParsedCafContainer,
+    decode_caf_bytes_f32, decode_caf_bytes_i16, decode_caf_bytes_i32, decode_caf_i32,
+    encode_caf_bytes_f32, encode_caf_bytes_i16, encode_caf_i32, encode_caf_varint_u64,
+    parse_caf_container, parse_caf_pakt, read_caf_varint_u64,
+};
+#[cfg(all(feature = "alac", feature = "fs"))]
+pub use caf::{decode_caf_file_f32, decode_caf_file_i32, write_caf_file_f32, write_caf_file_i32};
 pub use error::{CodecError, CodecErrorKind, CodecResult};
 #[cfg(feature = "flac")]
 pub use flac::{
@@ -45,6 +65,19 @@ pub use io::{
 };
 #[cfg(feature = "fs")]
 pub use io::{FileReader, FileWriter};
+#[cfg(feature = "alac")]
+pub use m4a::{
+    BmffBoxHeader, ElstEntry, M4A_MAX_BOX_DEPTH, M4aDecoder, M4aEncodeOptions, M4aEncoder,
+    M4aTrackInfo, ParsedAudioTrack, StscEntry, SttsEntry, decode_m4a_bytes_f32,
+    decode_m4a_bytes_i16, decode_m4a_bytes_i32, decode_m4a_i32, encode_m4a_bytes_f32,
+    encode_m4a_bytes_i16, encode_m4a_i32, parse_moov_audio_tracks, probe_m4a_tracks,
+    probe_m4a_tracks_core, probe_m4a_tracks_from_bytes, read_box_header,
+};
+#[cfg(all(feature = "alac", feature = "fs"))]
+pub use m4a::{
+    decode_m4a_file_f32, decode_m4a_file_i32, probe_m4a_tracks_from_file, write_m4a_file_f32,
+    write_m4a_file_i32,
+};
 #[cfg(feature = "mp3")]
 pub use mp3::{
     ALIAS_C, COUNT1_A_HCOD, COUNT1_A_HLEN, COUNT1_A_LUT, GranuleInfo, HUFF_LINBITS, HUFF_TAB_INDEX,
@@ -174,14 +207,20 @@ pub use wav::{write_wav_file_f32, write_wav_file_f64, write_wav_file_i16, write_
 
 #[cfg(feature = "aiff")]
 pub mod aiff;
+#[cfg(feature = "alac")]
+pub mod alac;
 #[cfg(feature = "au")]
 pub mod au;
+#[cfg(feature = "alac")]
+pub mod caf;
 pub mod error;
 #[cfg(feature = "flac")]
 pub mod flac;
 #[cfg(any(feature = "aiff", feature = "au", feature = "wav"))]
 pub mod g711;
 pub mod io;
+#[cfg(feature = "alac")]
+pub mod m4a;
 #[cfg(feature = "mp3")]
 pub mod mp3;
 #[cfg(feature = "ogg")]
@@ -190,6 +229,7 @@ pub mod ogg;
 pub mod opus;
 #[cfg(any(
     feature = "aiff",
+    feature = "alac",
     feature = "au",
     feature = "flac",
     feature = "mp3",

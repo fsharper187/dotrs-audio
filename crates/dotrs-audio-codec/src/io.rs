@@ -213,6 +213,27 @@ pub fn read_u64_be(reader: &mut dyn CodecRead) -> CodecResult<u64> {
     Ok(u64::from_be_bytes(b))
 }
 
+/// リーダーから 64-bit 符号付き BE 整数を読み取ります。
+pub fn read_i64_be(reader: &mut dyn CodecRead) -> CodecResult<i64> {
+    let mut b = [0u8; 8];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(i64::from_be_bytes(b))
+}
+
+/// リーダーから 32-bit IEEE 754 BE 浮動小数点数を読み取ります。
+pub fn read_f32_be(reader: &mut dyn CodecRead) -> CodecResult<f32> {
+    let mut b = [0u8; 4];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(f32::from_be_bytes(b))
+}
+
+/// リーダーから 64-bit IEEE 754 BE 浮動小数点数を読み取ります。
+pub fn read_f64_be(reader: &mut dyn CodecRead) -> CodecResult<f64> {
+    let mut b = [0u8; 8];
+    reader.read_exact_bytes(&mut b)?;
+    Ok(f64::from_be_bytes(b))
+}
+
 /// ライターへ 16-bit BE 整数を書き込みます。
 pub fn write_u16_be(writer: &mut dyn CodecWrite, val: u16) -> CodecResult<()> {
     writer.write_all_bytes(&val.to_be_bytes())
@@ -240,8 +261,23 @@ pub fn write_u32_be(writer: &mut dyn CodecWrite, val: u32) -> CodecResult<()> {
     writer.write_all_bytes(&val.to_be_bytes())
 }
 
+/// ライターへ 32-bit 符号付き BE 整数を書き込みます。
+pub fn write_i32_be(writer: &mut dyn CodecWrite, val: i32) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
 /// ライターへ 64-bit BE 整数を書き込みます。
 pub fn write_u64_be(writer: &mut dyn CodecWrite, val: u64) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
+/// ライターへ 64-bit 符号付き BE 整数を書き込みます。
+pub fn write_i64_be(writer: &mut dyn CodecWrite, val: i64) -> CodecResult<()> {
+    writer.write_all_bytes(&val.to_be_bytes())
+}
+
+/// ライターへ 64-bit IEEE 754 BE 浮動小数点数を書き込みます。
+pub fn write_f64_be(writer: &mut dyn CodecWrite, val: f64) -> CodecResult<()> {
     writer.write_all_bytes(&val.to_be_bytes())
 }
 
