@@ -74,6 +74,32 @@ pub use crate::codec_bridge::{
 pub use crate::codec_bridge::{encode_flac_bytes_with_options, encode_flac_i32_with_options};
 #[cfg(all(feature = "codec-flac", feature = "fs"))]
 pub use crate::codec_bridge::{write_flac_file_with_options, write_flac_i32_file_with_options};
+#[cfg(all(feature = "codec-smf", feature = "fs"))]
+pub use crate::codec_bridge_smf::{
+    convert_smf_bytes_to_wav_file, convert_smf_file_to_wav_file, parse_smf_file_with_quota,
+    render_smf_file_to_f32, render_smf_file_with_options, write_smf_file_with_quota,
+};
+#[cfg(feature = "codec-smf")]
+pub use crate::codec_bridge_smf::{
+    encode_smf_bytes_with_quota, encode_smf_to_wav_f32, encode_smf_to_wav_pcm16,
+    parse_smf_bytes_with_quota, pump_smf_to_stream, render_smf_bytes_to_f32,
+    render_smf_bytes_with_options,
+};
+#[cfg(feature = "codec-wavpack")]
+pub use crate::codec_bridge_wavpack::{
+    decode_wavpack_bytes, decode_wavpack_bytes_to_f32, decode_wavpack_bytes_to_i32,
+    decode_wavpack_bytes_with_correction_to_f32, decode_wavpack_bytes_with_correction_to_i32,
+    encode_wavpack_bytes, encode_wavpack_bytes_with_options,
+    encode_wavpack_hybrid_pair_bytes_with_options, encode_wavpack_hybrid_pair_i32_with_options,
+    encode_wavpack_i32_with_options, pump_wavpack_bytes_to_stream,
+};
+#[cfg(all(feature = "codec-wavpack", feature = "fs"))]
+pub use crate::codec_bridge_wavpack::{
+    decode_wavpack_file_to_f32, decode_wavpack_file_to_i32,
+    decode_wavpack_files_with_correction_to_f32, decode_wavpack_files_with_correction_to_i32,
+    encode_wavpack_file, write_wavpack_file_with_options, write_wavpack_hybrid_files_with_options,
+    write_wavpack_hybrid_i32_files_with_options, write_wavpack_i32_file_with_options,
+};
 #[cfg(feature = "codec-aiff")]
 pub use dotrs_audio_codec::{
     AIFC_VERSION_1, AiffDecoder, AiffEncodeOptions, AiffEncoder, IMA4_PACKET_BYTES_PER_CHANNEL,
@@ -190,6 +216,16 @@ pub use dotrs_audio_codec::{
 pub use dotrs_audio_codec::{
     FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
 };
+#[cfg(feature = "codec-smf")]
+pub use dotrs_audio_codec::{
+    MidiChannelEvent, SMF_DEFAULT_TEMPO_US_PER_QN, SMF_HEADER_MAGIC, SMF_TRACK_MAGIC, SMF_VLQ_MAX,
+    ScheduledMidiEvent, SmfDecodeOptions, SmfDecoder, SmfEventKind, SmfFile, SmfFormat,
+    SmfLoopInfo, SmfMetaEvent, SmfTimbreProfile, SmfTimeDivision, SmfTimeline, SmfTrack,
+    SmfTrackEvent, TimedSmfEvent, build_smf_timeline, decode_smf_bytes_f32,
+    decode_smf_bytes_f32_with_options, decode_smf_bytes_i16, encode_smf_bytes, parse_smf_bytes,
+    parse_smf_reader, read_vlq_u32, smf_tick_to_frame_single_tempo, write_smf_to_writer,
+    write_vlq_u32,
+};
 #[cfg(feature = "codec-opus")]
 pub use dotrs_audio_codec::{
     OPUS_DEFAULT_MONO_BITRATE_BPS, OPUS_DEFAULT_PRESKIP_48K, OPUS_DEFAULT_SAMPLE_RATE,
@@ -220,6 +256,19 @@ pub use dotrs_audio_codec::{
     expected_qoa_frame_bytes, pack_qoa_slice, qoa_dequant, qoa_div, qoa_quant, qoa_scalefactor,
     unpack_qoa_slice,
 };
+#[cfg(feature = "codec-wavpack")]
+pub use dotrs_audio_codec::{
+    WAVPACK_HEADER_BYTES, WAVPACK_MAGIC, WAVPACK_STANDARD_SAMPLE_RATES,
+    WAVPACK_TOTAL_SAMPLES_UNKNOWN, WAVPACK_VERSION_ENCODE, WAVPACK_VERSION_MAX,
+    WAVPACK_VERSION_MIN, WavPackBlockHeader, WavPackCompressionLevel, WavPackCorrectionDecoder,
+    WavPackDecoder, WavPackEncodeMode, WavPackEncodeOptions, WavPackEncoder,
+    WavPackHybridPairEncoder, WavPackSampleFormat, decode_wavpack_bytes_f32,
+    decode_wavpack_bytes_i16, decode_wavpack_bytes_i32, decode_wavpack_i32, decode_wavpack_raw_f32,
+    decode_wavpack_with_correction_f32, decode_wavpack_with_correction_i32,
+    encode_wavpack_bytes_f32, encode_wavpack_bytes_i16, encode_wavpack_bytes_i32,
+    encode_wavpack_hybrid_pair_f32, encode_wavpack_hybrid_pair_i32, encode_wavpack_i32,
+    encode_wavpack_raw_f32, wavpack_crc_init, wavpack_crc_update,
+};
 #[cfg(any(feature = "codec-aiff", feature = "codec-au", feature = "codec-wav"))]
 pub use dotrs_audio_codec::{alaw_decode_i16, alaw_encode_i16, mulaw_decode_i16, mulaw_encode_i16};
 #[cfg(all(feature = "codec-alac", feature = "fs"))]
@@ -239,10 +288,20 @@ pub use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gaples
 pub use dotrs_audio_codec::{
     decode_opus_file_f32, decode_opus_file_f32_with_loop, write_opus_file_f32, write_opus_file_i16,
 };
+#[cfg(all(feature = "codec-smf", feature = "fs"))]
+pub use dotrs_audio_codec::{
+    decode_smf_file_f32, decode_smf_file_f32_with_options, parse_smf_file, write_smf_file,
+};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 pub use dotrs_audio_codec::{
     decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop, write_vorbis_file_f32,
     write_vorbis_file_i16,
+};
+#[cfg(all(feature = "codec-wavpack", feature = "fs"))]
+pub use dotrs_audio_codec::{
+    decode_wavpack_file_f32, decode_wavpack_file_i32, decode_wavpack_files_with_correction_f32,
+    decode_wavpack_files_with_correction_i32, write_wavpack_file_f32, write_wavpack_file_i32,
+    write_wavpack_hybrid_files_f32, write_wavpack_hybrid_files_i32,
 };
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
 pub use dotrs_audio_codec::{demux_ogg_file, probe_ogg_file, write_ogg_file};

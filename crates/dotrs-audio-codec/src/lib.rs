@@ -160,6 +160,20 @@ pub use qoa::{
 #[cfg(all(feature = "qoa", feature = "fs"))]
 pub use qoa::{write_qoa_file_f32, write_qoa_file_f64, write_qoa_file_i16, write_qoa_file_i32};
 pub use quota::CodecQuota;
+#[cfg(feature = "smf")]
+pub use smf::{
+    MidiChannelEvent, SMF_DEFAULT_TEMPO_US_PER_QN, SMF_HEADER_MAGIC, SMF_TRACK_MAGIC, SMF_VLQ_MAX,
+    ScheduledMidiEvent, SmfDecodeOptions, SmfDecoder, SmfEventKind, SmfFile, SmfFormat,
+    SmfLoopInfo, SmfMetaEvent, SmfTimbreProfile, SmfTimeDivision, SmfTimeline, SmfTrack,
+    SmfTrackEvent, TimedSmfEvent, build_smf_timeline, decode_smf_bytes_f32,
+    decode_smf_bytes_f32_with_options, decode_smf_bytes_i16, encode_smf_bytes, parse_smf_bytes,
+    parse_smf_reader, read_vlq_u32, smf_tick_to_frame_single_tempo, write_smf_to_writer,
+    write_vlq_u32,
+};
+#[cfg(all(feature = "smf", feature = "fs"))]
+pub use smf::{
+    decode_smf_file_f32, decode_smf_file_f32_with_options, parse_smf_file, write_smf_file,
+};
 pub use traits::{
     AudioDecoder, AudioEncoder, decode_all_f32, decode_all_f64, decode_all_i16, decode_all_i32,
 };
@@ -204,6 +218,25 @@ pub use wav::{
 };
 #[cfg(all(feature = "wav", feature = "fs"))]
 pub use wav::{write_wav_file_f32, write_wav_file_f64, write_wav_file_i16, write_wav_file_i32};
+#[cfg(feature = "wavpack")]
+pub use wavpack::{
+    WAVPACK_HEADER_BYTES, WAVPACK_MAGIC, WAVPACK_STANDARD_SAMPLE_RATES,
+    WAVPACK_TOTAL_SAMPLES_UNKNOWN, WAVPACK_VERSION_ENCODE, WAVPACK_VERSION_MAX,
+    WAVPACK_VERSION_MIN, WavPackBlockHeader, WavPackCompressionLevel, WavPackCorrectionDecoder,
+    WavPackDecoder, WavPackEncodeMode, WavPackEncodeOptions, WavPackEncoder,
+    WavPackHybridPairEncoder, WavPackSampleFormat, decode_wavpack_bytes_f32,
+    decode_wavpack_bytes_i16, decode_wavpack_bytes_i32, decode_wavpack_i32, decode_wavpack_raw_f32,
+    decode_wavpack_with_correction_f32, decode_wavpack_with_correction_i32,
+    encode_wavpack_bytes_f32, encode_wavpack_bytes_i16, encode_wavpack_bytes_i32,
+    encode_wavpack_hybrid_pair_f32, encode_wavpack_hybrid_pair_i32, encode_wavpack_i32,
+    encode_wavpack_raw_f32, wavpack_crc_init, wavpack_crc_update,
+};
+#[cfg(all(feature = "wavpack", feature = "fs"))]
+pub use wavpack::{
+    decode_wavpack_file_f32, decode_wavpack_file_i32, decode_wavpack_files_with_correction_f32,
+    decode_wavpack_files_with_correction_i32, write_wavpack_file_f32, write_wavpack_file_i32,
+    write_wavpack_hybrid_files_f32, write_wavpack_hybrid_files_i32,
+};
 
 #[cfg(feature = "aiff")]
 pub mod aiff;
@@ -236,20 +269,27 @@ pub mod opus;
     feature = "ogg",
     feature = "opus",
     feature = "qoa",
+    feature = "smf",
     feature = "vorbis",
-    feature = "wav"
+    feature = "wav",
+    feature = "wavpack"
 ))]
 pub mod pcm;
 pub mod probe;
 #[cfg(feature = "qoa")]
 pub mod qoa;
 pub mod quota;
+#[cfg(feature = "smf")]
+pub mod smf;
 pub mod traits;
 pub mod types;
 #[cfg(feature = "vorbis")]
 pub mod vorbis;
 #[cfg(feature = "wav")]
 pub mod wav;
+#[cfg(feature = "wavpack")]
+pub mod wavpack;
 
 #[cfg(any(feature = "aiff", feature = "wav"))]
 mod ima_core;
+mod probe_mpeg;

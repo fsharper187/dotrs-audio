@@ -78,7 +78,9 @@ pub enum WaveSampleEncoding {
     MsAdpcm,
     Opus,
     Qoa,
+    Smf,
     Vorbis,
+    WavPack,
 }
 
 impl WaveSampleEncoding {
@@ -120,7 +122,9 @@ impl WaveSampleEncoding {
             | Self::Mp3
             | Self::Opus
             | Self::Qoa
-            | Self::Vorbis => 0,
+            | Self::Smf
+            | Self::Vorbis
+            | Self::WavPack => 0,
         }
     }
 
@@ -128,7 +132,12 @@ impl WaveSampleEncoding {
     pub const fn bits_per_sample(self) -> u16 {
         match self {
             Self::LpcmU8 | Self::LpcmI8 | Self::G711ALaw | Self::G711MuLaw => 8,
-            Self::Alac | Self::LpcmI16Le | Self::LpcmI16Be | Self::Flac | Self::Qoa => 16,
+            Self::Alac
+            | Self::LpcmI16Le
+            | Self::LpcmI16Be
+            | Self::Flac
+            | Self::Qoa
+            | Self::WavPack => 16,
             Self::LpcmI24Le | Self::LpcmI24Be => 24,
             Self::LpcmI32Le
             | Self::LpcmI32Be
@@ -136,6 +145,7 @@ impl WaveSampleEncoding {
             | Self::IeeeFloat32Be
             | Self::Mp3
             | Self::Opus
+            | Self::Smf
             | Self::Vorbis => 32,
             Self::IeeeFloat64Le | Self::IeeeFloat64Be => 64,
             Self::ImaAdpcm | Self::Ima4Adpcm | Self::MsAdpcm => 4,
@@ -185,7 +195,9 @@ impl WaveSampleEncoding {
             | Self::Mp3
             | Self::Opus
             | Self::Qoa
-            | Self::Vorbis => None,
+            | Self::Smf
+            | Self::Vorbis
+            | Self::WavPack => None,
         }
     }
 }
@@ -264,7 +276,9 @@ impl AiffSampleEncoding {
             | WaveSampleEncoding::MsAdpcm
             | WaveSampleEncoding::Opus
             | WaveSampleEncoding::Qoa
-            | WaveSampleEncoding::Vorbis => None,
+            | WaveSampleEncoding::Smf
+            | WaveSampleEncoding::Vorbis
+            | WaveSampleEncoding::WavPack => None,
         }
     }
 

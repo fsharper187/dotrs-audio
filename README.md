@@ -1,8 +1,18 @@
-# dotrs-audio (v0.1.11)
+# dotrs-audio (v0.1.12)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.11：Phase C 第 12 弾）
+## 主な特徴（v0.1.12：Phase C 第 13 弾・v2 ロードマップ完結）
+
+- **WavPack（`.wv` / `.wvc`）可逆／ハイブリッド＋補正コーデック統合（`wavpack` / `codec-wavpack`）**
+  - **可逆（Lossless）**：8 / 16 / 24 / 32-bit LPCM（`ID_INT32_INFO` + `.wvx` 拡張ビットストリームで 32-bit フルスケール完全可逆）・32-bit IEEE Float（`ID_FLOAT_INFO` + `.wvx` で正規化・非正規化・`-0.0` を完全可逆保持）・モノラル／独立ステレオ／Joint Stereo M/S／`FALSE_STEREO`・マルチチャンネル（`INITIAL_BLOCK..FINAL_BLOCK` + `ID_CHANNEL_INFO`）・非標準カスタムレート（`ID_SAMPLE_RATE`）に対応。
+  - **ハイブリッド非可逆 ＋ `.wvc` 補正**：閉ループ予測・適応 3-Median Golomb-Rice・オプション 1 次ノイズシェーピングを備えた Hybrid Lossy `.wv` 単体再生（`.wv` ブロック CRC 検証付き）および `.wvc` 補正ストリーム併用時の **1 ビット誤差なし完全可逆復元**（`.wvc` ロスレス CRC 検証付き）。
+  - **サンプルフレーム精度シーク＆自動判別**：`b"wvpk"` 自動判別（`probe_container` / `open_decoder`）とブロック境界学習索引による `.wv` 単体・`.wv + .wvc` 同期 `seek_to_frame` を完備。
+- **SMF（Standard MIDI File `.mid` Format 0 / 1）パーサ・ライター ＆ `dotrs-audio-synth` 内蔵レンダリング統合（`smf` / `codec-smf`）**
+  - **外部サウンドフォント（`.sf2` 等）完全不要**：`MThd` / `MTrk`・28-bit VLQ・SMF 1.0 Running Status（Meta / SysEx 直後のリセット厳密準拠）・SMPTE（`-24 / -25 / -29 / -30` fps）・`u128` 整数テンポマップ・`CC 111` / `"loopStart"` / `"loopEnd"` ループタグ抽出・`CodecQuota` Midi-bomb 防御・Format 0 / 1 ライターをクリーンルーム実装。
+  - **2 種類の音色プロファイル（`SmfTimbreProfile`）**：`GeneralSynth`（GM1 128 プログラム 16 ファミリー ＋ Ch.10 パーカッション［ハイハットチョーク対応］）および `ChiptuneNes`（2A03 ファミコン風 8-bit アレンジモード）を搭載し、16ch MIDI コントローラ（CC 7 / 10 / 11 / 64 / 120 / 121 / 123, PitchBend, RPN `0,0`）・`dotrs::System::MathF` 定電力パンニングにより 3 環境ビット完全一致の PCM を `AudioDecoder` / `open_decoder` / `AudioOutputStream` / `.wav` へ出力。
+
+## 継承機能（v0.1.11：Phase C 第 12 弾）
 
 - **ALAC（Apple Lossless）＆ CAF / M4A 音声トラック抽出・双方向コーデック統合（`alac` / `codec-alac`）**
   - **16 / 20 / 24 / 32-bit・1〜8ch 完全可逆双方向変換**：`ALACSpecificConfig`（24B）/ `chan`（24B）/ `alac` FullBox / 旧 `frma+alac` Magic Cookie 解析・生成、MSB-first ビットストリーム（`ID_SCE` / `ID_CPE` / `ID_LFE` / `ID_DSE` / `ID_FIL` / `ID_END`・escape 非圧縮自動退避）、Shifted LSB 分離結合、ステレオ相関除去、動的 LMS 適応 FIR 予測器、Adaptive Golomb-Rice（`M = 2^k - 1` 切断二進・ゼロラン `zmode`）をクリーンルーム実装。
@@ -688,6 +698,45 @@ pub fn roundtrip_alac_caf_and_m4a(
     let tracks = probe_m4a_bytes_with_quota(&m4a, &aq)?;
     let (_, m4a_dec) = decode_m4a_bytes_to_i32(&m4a, &aq)?;
     Ok((tracks.len(), caf_dec.len(), m4a_dec.len()))
+}
+```
+
+### WavPack（`.wv` / `.wvc`）可逆・ハイブリッド往復例（v0.1.12）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    WavPackEncodeMode, WavPackEncodeOptions, decode_wavpack_bytes_with_correction_to_i32,
+    encode_wavpack_hybrid_pair_i32_with_options,
+};
+
+pub fn roundtrip_wavpack_hybrid(raw_24bit_stereo: &[i32]) -> Result<usize, dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let opts = WavPackEncodeOptions::new(48_000, 2)
+        .with_bits_per_sample(24)
+        .with_mode(WavPackEncodeMode::hybrid_bps(4.0, true));
+    let (wv, wvc) = encode_wavpack_hybrid_pair_i32_with_options(raw_24bit_stereo, &opts)?;
+    let (_info, restored) = decode_wavpack_bytes_with_correction_to_i32(&wv, &wvc, &aq)?;
+    Ok(restored.len())
+}
+```
+
+### SMF（`.mid`）内蔵シンセレンダリング・WAV 書き出し例（v0.1.12）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    SmfDecodeOptions, SmfTimbreProfile, encode_smf_to_wav_pcm16, render_smf_bytes_with_options,
+};
+
+pub fn render_midi_without_sf2(mid_bytes: &[u8]) -> Result<(usize, usize), dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let opts = SmfDecodeOptions::new()
+        .with_sample_rate(48_000)
+        .with_timbre_profile(SmfTimbreProfile::ChiptuneNes);
+    let (_info, pcm) = render_smf_bytes_with_options(mid_bytes, &opts)?;
+    let wav = encode_smf_to_wav_pcm16(mid_bytes, &opts, &aq)?;
+    Ok((pcm.len(), wav.len()))
 }
 ```
 

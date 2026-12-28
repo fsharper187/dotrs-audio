@@ -87,7 +87,11 @@ mod capture_open;
 mod capture_pipeline;
 #[cfg(feature = "codec-alac")]
 mod codec_bridge_alac;
+#[cfg(feature = "codec-smf")]
+mod codec_bridge_smf;
 #[cfg(feature = "codec-vorbis")]
 mod codec_bridge_vorbis;
+#[cfg(feature = "codec-wavpack")]
+mod codec_bridge_wavpack;
 mod render_pipeline;
 mod stream_open;

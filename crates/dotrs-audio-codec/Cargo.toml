@@ -1,12 +1,12 @@
 [package]
 name = "dotrs-audio-codec"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2024"
 license-file = "../../LICENSE"
 
 [features]
 default = ["fs", "all-codecs"]
-all-codecs = ["aiff", "alac", "au", "flac", "mp3", "ogg", "opus", "qoa", "vorbis", "wav"]
+all-codecs = ["aiff", "alac", "au", "flac", "mp3", "ogg", "opus", "qoa", "smf", "vorbis", "wav", "wavpack"]
 aiff = []
 alac = []
 au = []
@@ -16,8 +16,11 @@ mp3 = []
 ogg = []
 opus = ["ogg"]
 qoa = []
+smf = ["dep:dotrs-audio-synth"]
 vorbis = ["ogg"]
 wav = []
+wavpack = []
 
 [dependencies]
 dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false }
+dotrs-audio-synth = { path = "../dotrs-audio-synth", optional = true, default-features = false }

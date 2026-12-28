@@ -34,6 +34,9 @@ mod test_codec_opus_enc_stream;
 mod test_codec_opus_stream;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
+mod test_codec_smf_parser;
+mod test_codec_smf_synth;
+mod test_codec_v0112_registry;
 mod test_codec_vorbis_core;
 mod test_codec_vorbis_enc_core;
 mod test_codec_vorbis_enc_stream;
@@ -42,6 +45,8 @@ mod test_codec_vorbis_stream;
 mod test_codec_vorbis_synth;
 mod test_codec_wav_comp;
 mod test_codec_wav_pcm;
+mod test_codec_wavpack_core;
+mod test_codec_wavpack_hybrid;
 mod test_devices;
 mod test_exclusive;
 mod test_linux_capture;
@@ -760,6 +765,9 @@ fn suite_main() -> i32 {
         run_case(name, func, &mut passed, &mut failed);
     }
     for &(name, func) in test_codec_alac_registry::ALAC_TEST_CASES {
+        run_case(name, func, &mut passed, &mut failed);
+    }
+    for &(name, func) in test_codec_v0112_registry::V0112_TEST_CASES {
         run_case(name, func, &mut passed, &mut failed);
     }
 

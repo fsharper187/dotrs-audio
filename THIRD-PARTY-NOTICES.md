@@ -264,3 +264,29 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
     Paul Kellet (public DSP reference).
   - No GPL, LGPL, AGPL, or MPL emulator or synthesizer source code was read,
     referenced, or copied.
+- **WavPack 4/5 Public Block & Sub-block Format Specification** (David Bryant,
+  BSD-3-Clause published format documentation):
+  Clean-room Pure Safe Rust implementation of the 32-byte little-endian `wvpk`
+  block header (40-bit `block_index` / `total_samples`, flags, standard 15-entry
+  sample rate table, and 32-bit CRC), metadata sub-block framing (`ODD_SIZE`,
+  `LARGE`, `ID_DECORR_*`, `ID_ENTROPY_VARS`, `ID_HYBRID_PROFILE`,
+  `ID_FLOAT_INFO`, `ID_INT32_INFO`, `ID_WV_BITSTREAM`, `ID_WVC_BITSTREAM`,
+  `ID_WVX_BITSTREAM`, `ID_CHANNEL_INFO`, `ID_SAMPLE_RATE`), pure-integer
+  `log2`/`exp2`/weight lookup math, adaptive LMS decorrelation passes with Joint
+  Stereo M/S and `FALSE_STEREO`, 3-median adaptive Golomb-Rice entropy coding,
+  closed-loop hybrid lossy encoding with lossless `.wvc` correction stream
+  restoration, and extended 32-bit integer / IEEE `f32` lossless coding. No GPL,
+  LGPL, AGPL, or MPL decoder/encoder source code was read, referenced, or
+  copied.
+- **Standard MIDI File (SMF) 1.0 Specification & General MIDI System Level 1
+  (GM1) Public Standard** (MIDI Manufacturers Association / AMEI):
+  Clean-room Pure Safe Rust implementation of `MThd` / `MTrk` chunks (Format 0
+  and Format 1), 28-bit variable-length quantities (VLQ), strict SMF 1.0 Running
+  Status reset semantics across Meta and SysEx events, SMPTE and PPQN time
+  divisions with 128-bit integer tempo mapping, GM System On reset detection,
+  game BGM loop markers (`CC 111`, `loopStart` / `loopEnd`), and built-in
+  SoundFont-free synthesis mapping GM1 128 programs and Channel 10 percussion
+  onto `dotrs-audio-synth` oscillators, envelopes, LFOs, filters, and 2A03
+  chiptune voices. No external SoundFont (`.sf2`) files and no GPL, LGPL,
+  AGPL, or MPL MIDI synthesizer source code (such as FluidSynth, TiMidity++, or
+  WildMIDI) were read, referenced, or included.

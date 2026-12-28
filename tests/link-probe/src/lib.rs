@@ -3,6 +3,8 @@
 
 extern crate alloc;
 
+mod probe_v0112;
+
 use core::hint::black_box;
 use dotrs::System::MathF;
 use dotrs_audio::{
@@ -660,6 +662,11 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         &codec_wave,
         &m4a_opts,
     ));
+    let mut opt_stream = AudioOutputStream::create(&opts).ok();
+    probe_v0112::touch_v0112(&mut opt_stream);
+    if let Some(s) = opt_stream.as_mut() {
+        s.close();
+    }
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }
