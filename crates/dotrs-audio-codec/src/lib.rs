@@ -79,6 +79,21 @@ pub use ogg::{
 };
 #[cfg(all(feature = "ogg", feature = "fs"))]
 pub use ogg::{demux_ogg_file, write_ogg_file};
+#[cfg(feature = "opus")]
+pub use opus::{
+    OPUS_DEFAULT_SAMPLE_RATE, OPUS_HEAD_MAGIC, OPUS_HEAD_MIN_BYTES, OPUS_MAX_FRAME_SAMPLES_48K,
+    OPUS_MAX_FRAMES_PER_PACKET, OPUS_MAX_PACKET_SAMPLES_48K, OPUS_PREROLL_SAMPLES_48K,
+    OPUS_TAGS_MAGIC, OpusBandwidth, OpusDecodeOptions, OpusDecodedAudio, OpusDecoder,
+    OpusFrameDuration, OpusFrameInfo, OpusGaplessInfo, OpusHead, OpusLoopInfo, OpusMode,
+    OpusMultistreamDecoder, OpusPacketDecoder, OpusPacketToc, OpusParsedPacket, OpusSampleRate,
+    OpusTagEntry, OpusTags, RangeDecoder, cwrs_ncwrs_v, cwrs_unrank_pulses, decode_opus_bytes_f32,
+    decode_opus_bytes_f32_with_loop, decode_opus_bytes_f64, decode_opus_bytes_i16,
+    decode_opus_bytes_i32, ec_ilog, imdct_celt_fast_f32, imdct_celt_reference_f32,
+    normalize_pvq_pulses, opus_q8_gain_to_linear, parse_opus_frame_length, parse_opus_packet,
+    parse_opus_packet_self_delimiting, split_multistream_packet,
+};
+#[cfg(all(feature = "opus", feature = "fs"))]
+pub use opus::{decode_opus_file_f32, decode_opus_file_f32_with_loop};
 #[cfg(all(feature = "ogg", feature = "fs"))]
 pub use probe::probe_ogg_file;
 pub use probe::{
@@ -89,7 +104,7 @@ pub use probe::{
 #[cfg(feature = "fs")]
 pub use probe::{decode_file_to_f32, open_decoder_from_file, probe_file};
 #[cfg(feature = "ogg")]
-pub use probe::{probe_ogg_bytes, probe_ogg_stream};
+pub use probe::{probe_ogg_bytes, probe_ogg_header_codec, probe_ogg_stream};
 #[cfg(feature = "qoa")]
 pub use qoa::{
     QOA_DEQUANT_TAB, QOA_FILE_HEADER_BYTES, QOA_FRAME_HEADER_BYTES, QOA_FRAME_LEN,
@@ -148,12 +163,15 @@ pub mod io;
 pub mod mp3;
 #[cfg(feature = "ogg")]
 pub mod ogg;
+#[cfg(feature = "opus")]
+pub mod opus;
 #[cfg(any(
     feature = "aiff",
     feature = "au",
     feature = "flac",
     feature = "mp3",
     feature = "ogg",
+    feature = "opus",
     feature = "qoa",
     feature = "vorbis",
     feature = "wav"

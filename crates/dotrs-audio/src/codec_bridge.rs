@@ -32,6 +32,8 @@ use dotrs_audio_codec::{
     OggBosInfo, OggDemuxOptions, OggMuxOptions, OggPacket, demux_ogg_bytes, mux_ogg_bytes,
     probe_ogg_bytes,
 };
+#[cfg(feature = "codec-opus")]
+use dotrs_audio_codec::{OpusDecodedAudio, decode_opus_bytes_f32, decode_opus_bytes_f32_with_loop};
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-vorbis")]
@@ -46,6 +48,8 @@ use dotrs_audio_codec::{
 };
 #[cfg(all(feature = "codec-mp3", feature = "fs"))]
 use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+use dotrs_audio_codec::{decode_opus_file_f32, decode_opus_file_f32_with_loop};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
@@ -502,6 +506,62 @@ pub fn decode_vorbis_file_with_loop(
     quota: &AudioQuota,
 ) -> Result<VorbisDecodedAudio<f32>, AudioError> {
     decode_vorbis_file_with_loop_path(path.as_path(), quota)
+}
+
+/// Ogg Opus バイト列を `AudioQuota` 防御付きで全フレーム `f32`（48 kHz）へ復号します。
+#[cfg(feature = "codec-opus")]
+pub fn decode_opus_bytes_to_f32(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_opus_bytes_f32(data, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Opus バイト列を `AudioQuota` 防御・ループタグ情報付きで全フレーム `f32`（48 kHz）へ復号します。
+#[cfg(feature = "codec-opus")]
+pub fn decode_opus_bytes_with_loop(
+    data: &[u8],
+    quota: &AudioQuota,
+) -> Result<OpusDecodedAudio<f32>, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_opus_bytes_f32_with_loop(data, &cq).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+fn decode_opus_file_to_f32_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_opus_file_f32(path, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Opus ファイルを `AudioQuota` 防御付きで全フレーム `f32`（48 kHz）へ復号します。
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub fn decode_opus_file_to_f32(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<(AudioStreamInfo, Vec<f32>), AudioError> {
+    decode_opus_file_to_f32_path(path.as_path(), quota)
+}
+
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+fn decode_opus_file_with_loop_path(
+    path: Path<'_>,
+    quota: &AudioQuota,
+) -> Result<OpusDecodedAudio<f32>, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    decode_opus_file_f32_with_loop(path, &cq).map_err(map_codec_error)
+}
+
+/// Ogg Opus ファイルを `AudioQuota` 防御・ループタグ情報付きで全フレーム `f32`（48 kHz）へ復号します。
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub fn decode_opus_file_with_loop(
+    path: impl AsPath,
+    quota: &AudioQuota,
+) -> Result<OpusDecodedAudio<f32>, AudioError> {
+    decode_opus_file_with_loop_path(path.as_path(), quota)
 }
 
 /// MP3 バイト列を `AudioQuota` 防御付きで全フレーム `f32` へ復号します。

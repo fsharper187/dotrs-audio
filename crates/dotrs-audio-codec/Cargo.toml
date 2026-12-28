@@ -1,18 +1,19 @@
 [package]
 name = "dotrs-audio-codec"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2024"
 license-file = "../../LICENSE"
 
 [features]
 default = ["fs", "all-codecs"]
-all-codecs = ["aiff", "au", "flac", "mp3", "ogg", "qoa", "vorbis", "wav"]
+all-codecs = ["aiff", "au", "flac", "mp3", "ogg", "opus", "qoa", "vorbis", "wav"]
 aiff = []
 au = []
 flac = []
 fs = ["dotrs/fs"]
 mp3 = []
 ogg = []
+opus = ["ogg"]
 qoa = []
 vorbis = ["ogg"]
 wav = []

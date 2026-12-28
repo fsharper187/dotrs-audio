@@ -22,6 +22,10 @@ mod test_codec_mp3_dsp;
 mod test_codec_mp3_stream;
 mod test_codec_ogg;
 mod test_codec_ogg_seek;
+mod test_codec_opus_builder;
+mod test_codec_opus_core;
+mod test_codec_opus_dsp;
+mod test_codec_opus_stream;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
 mod test_codec_vorbis_core;
@@ -612,6 +616,54 @@ const TEST_CASES: &[(&str, TestFn)] = &[
     (
         "MP3 3 環境 0 ULP 完全一致ダイジェスト検証",
         test_codec_mp3_stream::test_mp3_three_env_zero_ulp_digests,
+    ),
+    (
+        "Opus TOC 全 32 構成・Code 0..3・パディング・自己区切り検証",
+        test_codec_opus_core::test_opus_toc_all_configs_and_framing,
+    ),
+    (
+        "Opus 異常パケット・120ms 上限・パディング超過拒否検証",
+        test_codec_opus_core::test_opus_packet_invalid_and_boundaries,
+    ),
+    (
+        "Opus RangeDecoder 双方向往復・tell_frac・境界検証",
+        test_codec_opus_core::test_opus_range_coder_roundtrip_and_bounds,
+    ),
+    (
+        "Opus SILK 全帯域/レート復号・RFC 8251 極端 NLSF 検証",
+        test_codec_opus_dsp::test_opus_silk_modes_and_rates,
+    ),
+    (
+        "Opus CELT 全帯域/レート復号検証",
+        test_codec_opus_dsp::test_opus_celt_modes_and_rates,
+    ),
+    (
+        "Opus Hybrid・モード/ステレオ遷移・DTX 連続復号検証",
+        test_codec_opus_dsp::test_opus_hybrid_and_mode_transitions,
+    ),
+    (
+        "Opus PLC 隠蔽・In-band FEC (LBRR) 復元検証",
+        test_codec_opus_dsp::test_opus_plc_and_lbrr_fec,
+    ),
+    (
+        "Ogg Opus Pre-skip・EOS トリム・Q7.8 ゲイン・OpusTags 検証",
+        test_codec_opus_stream::test_opus_ogg_preskip_trim_gain_and_tags,
+    ),
+    (
+        "Ogg Opus マルチストリーム Family 1 (5.1ch) / Family 255 検証",
+        test_codec_opus_stream::test_opus_multistream_families,
+    ),
+    (
+        "Ogg Opus 80ms プリロールシーク・自動判別・ファイル往復検証",
+        test_codec_opus_stream::test_opus_seek_probe_and_file_bridge,
+    ),
+    (
+        "Ogg Opus 異常ヘッダ・CodecQuota 防御検証",
+        test_codec_opus_stream::test_opus_malicious_headers_and_quota,
+    ),
+    (
+        "Opus 3 環境 0 ULP 完全一致ダイジェスト検証",
+        test_codec_opus_stream::test_opus_three_env_zero_ulp_digests,
     ),
 ];
 

@@ -286,19 +286,27 @@ pub fn open_decoder<'a>(
                 "MP3 機能（mp3 feature）が無効です",
             ))
         }
-        #[cfg(feature = "vorbis")]
+        #[cfg(feature = "ogg")]
         ContainerFormat::Ogg => {
             if len < crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES {
                 return Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer));
             }
             let bos = probe_ogg_stream(reader.as_mut(), quota)?;
-            if bos.codec != crate::ogg::OggStreamCodec::Vorbis {
-                return Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer));
+            match bos.codec {
+                #[cfg(feature = "vorbis")]
+                crate::ogg::OggStreamCodec::Vorbis => {
+                    let dec = crate::vorbis::VorbisDecoder::open_with_quota(reader, *quota)?;
+                    Ok(Box::new(dec))
+                }
+                #[cfg(feature = "opus")]
+                crate::ogg::OggStreamCodec::Opus => {
+                    let dec = crate::opus::OpusDecoder::open_with_quota(reader, *quota)?;
+                    Ok(Box::new(dec))
+                }
+                _ => Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer)),
             }
-            let dec = crate::vorbis::VorbisDecoder::open_with_quota(reader, *quota)?;
-            Ok(Box::new(dec))
         }
-        #[cfg(not(feature = "vorbis"))]
+        #[cfg(not(feature = "ogg"))]
         ContainerFormat::Ogg => {
             let _ = quota;
             Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
@@ -414,21 +422,29 @@ pub fn probe_stream(
                 "MP3 機能（mp3 feature）が無効です",
             ))
         }
-        #[cfg(feature = "vorbis")]
+        #[cfg(feature = "ogg")]
         ContainerFormat::Ogg => {
             if len < crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES {
                 Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
             } else {
                 let bos = probe_ogg_stream(&mut *reader, quota)?;
-                if bos.codec != crate::ogg::OggStreamCodec::Vorbis {
-                    Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
-                } else {
-                    let dec = crate::vorbis::VorbisDecoder::open_with_quota(&mut *reader, *quota)?;
-                    Ok(*dec.stream_info())
+                match bos.codec {
+                    #[cfg(feature = "vorbis")]
+                    crate::ogg::OggStreamCodec::Vorbis => {
+                        let dec =
+                            crate::vorbis::VorbisDecoder::open_with_quota(&mut *reader, *quota)?;
+                        Ok(*dec.stream_info())
+                    }
+                    #[cfg(feature = "opus")]
+                    crate::ogg::OggStreamCodec::Opus => {
+                        let dec = crate::opus::OpusDecoder::open_with_quota(&mut *reader, *quota)?;
+                        Ok(*dec.stream_info())
+                    }
+                    _ => Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer)),
                 }
             }
         }
-        #[cfg(not(feature = "vorbis"))]
+        #[cfg(not(feature = "ogg"))]
         ContainerFormat::Ogg => {
             let _ = quota;
             Err(CodecError::from_kind(CodecErrorKind::UnsupportedContainer))
@@ -573,6 +589,22 @@ pub fn decode_file_to_f32(
     quota: &CodecQuota,
 ) -> CodecResult<(AudioStreamInfo, Vec<f32>)> {
     decode_file_to_f32_path(path.as_path(), quota)
+}
+
+/// 短尺 Ogg 先頭スライスの BOS ページ内パケット先頭から格納コーデック種別を判別します。
+#[cfg(feature = "ogg")]
+pub fn probe_ogg_header_codec(header: &[u8]) -> crate::ogg::OggStreamCodec {
+    if header.len() < crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES
+        || header.get(0..4) != Some(crate::ogg::OGG_CAPTURE_PATTERN.as_slice())
+    {
+        return crate::ogg::OggStreamCodec::Unknown;
+    }
+    let seg_count = header.get(26).copied().unwrap_or(0) as usize;
+    let body_start = crate::ogg::OGG_PAGE_FIXED_HEADER_BYTES.saturating_add(seg_count);
+    let Some(payload) = header.get(body_start..) else {
+        return crate::ogg::OggStreamCodec::Unknown;
+    };
+    crate::ogg::identify_ogg_bos_payload(payload)
 }
 
 /// シーク可能な Ogg ストリームの初期 BOS ページ群を検査し、主論理ストリーム情報を返します。

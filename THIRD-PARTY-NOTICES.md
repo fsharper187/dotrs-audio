@@ -81,8 +81,29 @@ GPL / LGPL / AGPL / MPL 等のコピーレフト・制限付きライセンス�
   `LOOPEND`). No GPL, LGPL, AGPL, or MPL licensed code was read, referenced, or
   copied.
 - **IETF RFC 7845 §3–5** (*Ogg Encapsulation for the Opus Audio Codec*):
-  BOS identification header parsing (`OpusHead`, version, channels, `pre_skip`,
-  `input_sample_rate`, `output_gain`, `mapping_family`, 48 kHz granule rate).
+  Clean-room implementation of `OpusHead` identification header parsing (version
+  1..=15 validation, channels, `pre_skip`, `input_sample_rate`, Q7.8
+  `output_gain`, Channel Mapping Families 0 / 1 Vorbis order / 255 discrete),
+  `OpusTags` metadata parsing (`R128_TRACK_GAIN` / `R128_ALBUM_GAIN` and game
+  loop tags `LOOPSTART` / `LOOPLENGTH` / `LOOPEND`), BOS/tags page isolation
+  checks, 48 kHz granule rate pre-skip and EOS end-trimming, and 80 ms
+  (3,840-sample) pre-roll convergence seeking.
+- **IETF RFC 6716** (*Definition of the Opus Audio Codec*) & **IETF RFC 8251**
+  (*Updates to the Opus Audio Codec*):
+  Clean-room Pure Safe Rust implementation of TOC / Code 0..3 packet framing
+  (including RFC 8251 §4 padding bounds checks and Appendix B self-delimiting
+  multistream framing), dual-ended forward range + backward raw-bit entropy
+  decoder (`RangeDecoder`, `tell` / `tell_frac`, Laplace model), SILK linear
+  prediction layer (NLSF 2-stage inverse quantization with RFC 8251 §7 overflow
+  clamping, `silk_nlsf2a` with RFC 8251 §6 chirping stability control, pitch/LTP
+  and shell excitation coding, MS-to-LR adaptive stereo with RFC 8251 §3 state
+  reset, deterministic resampler, PLC, and LBRR in-band FEC), CELT MDCT layer
+  (21 eBands, coarse/fine/finalise energy with RFC 8251 §8 energy cap, dynamic
+  allocation, CWRS algebraic PVQ, Haar/rotation/intensity/dual stereo, RFC 8251
+  §9 hybrid folding and LCG fallback, anti-collapse, mixed-radix IMDCT with
+  low-delay overlap-add, comb postfilter, de-emphasis, and pitch-correlated
+  PLC), and Hybrid / 5 ms redundancy transition decoding. No GPL, LGPL, AGPL, or
+  MPL licensed source code was read, referenced, or copied.
 - **IETF RFC 9639 §10** (*FLAC-in-Ogg Mapping*):
   BOS identification header parsing (`\x7FFLAC`, major/minor version, header
   packet count, `fLaC`, and embedded 34-byte `STREAMINFO` attributes).

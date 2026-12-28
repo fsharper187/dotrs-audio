@@ -28,6 +28,10 @@ pub use crate::codec_bridge::{decode_flac_file_to_f32, decode_flac_file_to_i32};
 pub use crate::codec_bridge::{decode_mp3_bytes_to_f32, decode_mp3_bytes_with_gapless};
 #[cfg(all(feature = "codec-mp3", feature = "fs"))]
 pub use crate::codec_bridge::{decode_mp3_file_to_f32, decode_mp3_file_with_gapless};
+#[cfg(feature = "codec-opus")]
+pub use crate::codec_bridge::{decode_opus_bytes_to_f32, decode_opus_bytes_with_loop};
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub use crate::codec_bridge::{decode_opus_file_to_f32, decode_opus_file_with_loop};
 #[cfg(feature = "codec-vorbis")]
 pub use crate::codec_bridge::{decode_vorbis_bytes_to_f32, decode_vorbis_bytes_with_loop};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
@@ -99,8 +103,8 @@ pub use dotrs_audio_codec::{
     OGG_STREAM_STRUCTURE_VERSION, OggBosInfo, OggDemuxOptions, OggDemuxer, OggMuxOptions, OggMuxer,
     OggPacket, OggPage, OggPageFlags, OggPageHeader, OggSeekResult, OggStreamCodec, OggSyncReader,
     compute_ogg_page_crc, demux_ogg_bytes, identify_ogg_bos_payload, mux_ogg_bytes, ogg_crc32,
-    ogg_crc32_byte, ogg_crc32_update, parse_ogg_bos_info, probe_ogg_bytes, probe_ogg_stream,
-    sync_next_page,
+    ogg_crc32_byte, ogg_crc32_update, parse_ogg_bos_info, probe_ogg_bytes, probe_ogg_header_codec,
+    probe_ogg_stream, sync_next_page,
 };
 #[cfg(feature = "codec-flac")]
 pub use dotrs_audio_codec::{
@@ -129,6 +133,19 @@ pub use dotrs_audio_codec::{
 pub use dotrs_audio_codec::{
     FileReader, FileWriter, decode_file_to_f32, open_decoder_from_file, probe_file,
 };
+#[cfg(feature = "codec-opus")]
+pub use dotrs_audio_codec::{
+    OPUS_DEFAULT_SAMPLE_RATE, OPUS_HEAD_MAGIC, OPUS_HEAD_MIN_BYTES, OPUS_MAX_FRAME_SAMPLES_48K,
+    OPUS_MAX_FRAMES_PER_PACKET, OPUS_MAX_PACKET_SAMPLES_48K, OPUS_PREROLL_SAMPLES_48K,
+    OPUS_TAGS_MAGIC, OpusBandwidth, OpusDecodeOptions, OpusDecodedAudio, OpusDecoder,
+    OpusFrameDuration, OpusFrameInfo, OpusGaplessInfo, OpusHead, OpusLoopInfo, OpusMode,
+    OpusMultistreamDecoder, OpusPacketDecoder, OpusPacketToc, OpusParsedPacket, OpusSampleRate,
+    OpusTagEntry, OpusTags, RangeDecoder, cwrs_ncwrs_v, cwrs_unrank_pulses, decode_opus_bytes_f32,
+    decode_opus_bytes_f32_with_loop, decode_opus_bytes_f64, decode_opus_bytes_i16,
+    decode_opus_bytes_i32, ec_ilog, imdct_celt_fast_f32, imdct_celt_reference_f32,
+    normalize_pvq_pulses, opus_q8_gain_to_linear, parse_opus_frame_length, parse_opus_packet,
+    parse_opus_packet_self_delimiting, split_multistream_packet,
+};
 #[cfg(feature = "codec-qoa")]
 pub use dotrs_audio_codec::{
     QOA_DEQUANT_TAB, QOA_FILE_HEADER_BYTES, QOA_FRAME_HEADER_BYTES, QOA_FRAME_LEN,
@@ -149,6 +166,8 @@ pub use dotrs_audio_codec::{
 };
 #[cfg(all(feature = "codec-mp3", feature = "fs"))]
 pub use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub use dotrs_audio_codec::{decode_opus_file_f32, decode_opus_file_f32_with_loop};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 pub use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]

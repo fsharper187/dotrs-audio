@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.7)
+# dotrs-audio (v0.1.8)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.7：Phase C 第 8 弾）
+## 主な特徴（v0.1.8：Phase C 第 9 弾）
+
+- **Opus（IETF RFC 6716 / RFC 8251）パケットデコーダ ＆ RFC 7845 Ogg Opus ストリーミングデコーダ統合（`opus` / `codec-opus`）**
+  - **TOC 全 32 構成・双方向 `RangeDecoder`**：Code `0 / 1 / 2 / 3`（CBR / VBR / RFC 8251 §4 パディング検証・120 ms 上限防御）・Appendix B 自己区切りマルチストリーム分割・前方算術レンジ＋後方生ビット共有 `RangeDecoder`（1/8 bit 精密 `tell_frac`・Laplace 復号）をクリーンルーム実装。
+  - **SILK / CELT / Hybrid 統合復号 ＆ PLC / In-band FEC（LBRR）**：SILK（NB/MB/WB、2 段 NLSF 逆量子化＋RFC 8251 §6/§7 安定化・LPC 合成・MS→LR 予測＋§3 リセット・決定論リサンプラ）、CELT（21 eBands、RFC 8251 §8 エネルギー上限、動的配分、CWRS PVQ、TF/Spread/Intensity/Dual Stereo、§9 Hybrid Folding、混合基数 IMDCT、Comb ポストフィルタ、De-emphasis）、Hybrid（同一 `RangeDecoder` 引き継ぎ＋5 ms 冗長遷移）を完備。`conceal_packet_f32` / `conceal_packet_i16`（PLC）および `decode_fec_f32` / `decode_fec_i16`（LBRR 復元・不在時 PLC 自動退避）を提供。
+  - **RFC 7845 Ogg Opus（`OpusDecoder`）**：`OpusHead`（version `1..=15`・Q7.8 `output_gain`・Family `0 / 1 / 255`）・`OpusTags`（複数ページ跨ぎ・`R128_TRACK_GAIN` / `R128_ALBUM_GAIN`・ゲーム用ループタグ `LOOPSTART` / `LOOPLENGTH` / `LOOPEND`・`OpusGaplessInfo`）・BOS/`OpusTags` ページ隔離検証・`pre_skip` 先頭破棄・EOS エンドトリム・最低 80 ms（3,840 サンプル）プリロール収束付きサンプル精度 `seek_to_frame` に対応。
+
+## 継承機能（v0.1.7：Phase C 第 8 弾）
 
 - **MP3（ISO/IEC 11172-3 / 13818-3 / MPEG-2.5 Layer III）ストリーミングデコーダ統合（`mp3` / `codec-mp3`）**
   - **全 9 サンプルレート・2 フレーム連続同期ロック**：MPEG-1（44.1 / 48 / 32 kHz）、MPEG-2 LSF（22.05 / 24 / 16 kHz）、MPEG-2.5（11.025 / 12 / 8 kHz）の Layer III（Mono / Stereo / Joint Stereo [MS & IS] / Dual Channel、CRC-16 対応）に対応。単発偽同期バイトのスキップ、Layer I / II の安全拒否、`CodecQuota` 防御を完備。
@@ -559,6 +566,35 @@ pub fn decode_vorbis_with_loop_demo(ogg_bytes: &[u8]) -> Result<Option<(u64, u64
         return Ok(info.total_frames.and_then(|total| li.resolve_for_total_frames(total)));
     }
     Ok(None)
+}
+```
+
+### Opus（RFC 6716 / RFC 7845）Ogg Opus デコード・PLC / FEC 例（v0.1.8）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    AudioDecoder, CodecQuota, OpusDecoder, OpusPacketDecoder, SliceReader,
+    decode_opus_bytes_with_loop,
+};
+
+pub fn decode_opus_demo(opus_ogg: &[u8]) -> Result<(Option<u64>, usize), dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let (info, loop_info, pcm) = decode_opus_bytes_with_loop(opus_ogg, &aq)?;
+    let mut dec = OpusDecoder::open_with_quota(SliceReader::new(opus_ogg), CodecQuota::new())
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    if let Some(li) = loop_info {
+        let _ = dec
+            .seek_to_frame(li.start_frame)
+            .map_err(dotrs_audio::codec::map_codec_error)?;
+    }
+    let mut pkt_dec =
+        OpusPacketDecoder::create_48k(2).map_err(dotrs_audio::codec::map_codec_error)?;
+    let mut concealed = [0.0f32; 1_920];
+    let _ = pkt_dec
+        .conceal_packet_f32(960, &mut concealed)
+        .map_err(dotrs_audio::codec::map_codec_error)?;
+    Ok((info.total_frames, pcm.len()))
 }
 ```
 
