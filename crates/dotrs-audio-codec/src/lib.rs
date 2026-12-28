@@ -81,19 +81,27 @@ pub use ogg::{
 pub use ogg::{demux_ogg_file, write_ogg_file};
 #[cfg(feature = "opus")]
 pub use opus::{
-    OPUS_DEFAULT_SAMPLE_RATE, OPUS_HEAD_MAGIC, OPUS_HEAD_MIN_BYTES, OPUS_MAX_FRAME_SAMPLES_48K,
-    OPUS_MAX_FRAMES_PER_PACKET, OPUS_MAX_PACKET_SAMPLES_48K, OPUS_PREROLL_SAMPLES_48K,
-    OPUS_TAGS_MAGIC, OpusBandwidth, OpusDecodeOptions, OpusDecodedAudio, OpusDecoder,
-    OpusFrameDuration, OpusFrameInfo, OpusGaplessInfo, OpusHead, OpusLoopInfo, OpusMode,
-    OpusMultistreamDecoder, OpusPacketDecoder, OpusPacketToc, OpusParsedPacket, OpusSampleRate,
-    OpusTagEntry, OpusTags, RangeDecoder, cwrs_ncwrs_v, cwrs_unrank_pulses, decode_opus_bytes_f32,
-    decode_opus_bytes_f32_with_loop, decode_opus_bytes_f64, decode_opus_bytes_i16,
-    decode_opus_bytes_i32, ec_ilog, imdct_celt_fast_f32, imdct_celt_reference_f32,
-    normalize_pvq_pulses, opus_q8_gain_to_linear, parse_opus_frame_length, parse_opus_packet,
-    parse_opus_packet_self_delimiting, split_multistream_packet,
+    OPUS_DEFAULT_MONO_BITRATE_BPS, OPUS_DEFAULT_PRESKIP_48K, OPUS_DEFAULT_SAMPLE_RATE,
+    OPUS_DEFAULT_STEREO_BITRATE_BPS, OPUS_DEFAULT_VENDOR_STRING, OPUS_HEAD_MAGIC,
+    OPUS_HEAD_MIN_BYTES, OPUS_LOWDELAY_PRESKIP_48K, OPUS_MAX_BITRATE_BPS,
+    OPUS_MAX_FRAME_SAMPLES_48K, OPUS_MAX_FRAMES_PER_PACKET, OPUS_MAX_PACKET_SAMPLES_48K,
+    OPUS_MIN_BITRATE_BPS, OPUS_PREROLL_SAMPLES_48K, OPUS_TAGS_MAGIC, OggOpusEncodeOptions,
+    OggOpusEncoder, OpusApplication, OpusBandwidth, OpusBitrateMode, OpusDecodeOptions,
+    OpusDecodedAudio, OpusDecoder, OpusEncodeOptions, OpusFrameDuration, OpusFrameInfo,
+    OpusGaplessInfo, OpusHead, OpusLoopInfo, OpusMode, OpusModePolicy, OpusMultistreamDecoder,
+    OpusMultistreamEncoder, OpusPacketDecoder, OpusPacketEncoder, OpusPacketToc, OpusParsedPacket,
+    OpusRangeEncoder, OpusSampleRate, OpusTagEntry, OpusTags, RangeDecoder, cwrs_encode_pulses,
+    cwrs_ncwrs_v, cwrs_unrank_pulses, decode_opus_bytes_f32, decode_opus_bytes_f32_with_loop,
+    decode_opus_bytes_f64, decode_opus_bytes_i16, decode_opus_bytes_i32, ec_ilog,
+    encode_opus_bytes_f32, encode_opus_bytes_f64, encode_opus_bytes_i16, encode_opus_bytes_i32,
+    imdct_celt_fast_f32, imdct_celt_reference_f32, normalize_pvq_pulses, opus_q8_gain_to_linear,
+    parse_opus_frame_length, parse_opus_packet, parse_opus_packet_self_delimiting,
+    split_multistream_packet,
 };
 #[cfg(all(feature = "opus", feature = "fs"))]
-pub use opus::{decode_opus_file_f32, decode_opus_file_f32_with_loop};
+pub use opus::{
+    decode_opus_file_f32, decode_opus_file_f32_with_loop, write_opus_file_f32, write_opus_file_i16,
+};
 #[cfg(all(feature = "ogg", feature = "fs"))]
 pub use probe::probe_ogg_file;
 pub use probe::{

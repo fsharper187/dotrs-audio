@@ -150,7 +150,7 @@ pub(crate) fn apply_anti_collapse(
 }
 
 /// PVQ ビット予算（Q3: 1/8 ビット単位）から整数パルス数 `K` を決定します。
-fn pvq_budget_to_pulses(n: usize, budget_q3: i32) -> usize {
+pub(crate) fn pvq_budget_to_pulses(n: usize, budget_q3: i32) -> usize {
     if n == 0 || budget_q3 < 8 {
         return 0;
     }

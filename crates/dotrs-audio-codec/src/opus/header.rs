@@ -195,6 +195,82 @@ impl OpusHead {
             _ => 0,
         }
     }
+
+    /// RFC 7845 §5.1 に従い `OpusHead` パケットをシリアライズします。
+    pub fn encode_packet(&self, quota: &CodecQuota) -> CodecResult<Vec<u8>> {
+        if self.version == 0 || (self.version >> 4) != 0 {
+            return Err(CodecError::new(
+                CodecErrorKind::InvalidParameter,
+                "OpusHead バージョン番号は 1..=15 である必要があります",
+            ));
+        }
+        quota.validate_channels(self.channels as u16)?;
+        match self.mapping_family {
+            0 => {
+                if self.channels != 1 && self.channels != 2 {
+                    return Err(CodecError::new(
+                        CodecErrorKind::InvalidChannelCount,
+                        "OpusHead Family 0 のチャネル数は 1 または 2 である必要があります",
+                    ));
+                }
+                let mut out = Vec::with_capacity(OPUS_HEAD_MIN_BYTES);
+                out.extend_from_slice(&OPUS_HEAD_MAGIC);
+                out.push(self.version);
+                out.push(self.channels);
+                out.extend_from_slice(&self.pre_skip.to_le_bytes());
+                out.extend_from_slice(&self.input_sample_rate.to_le_bytes());
+                out.extend_from_slice(&self.output_gain_q8.to_le_bytes());
+                out.push(0);
+                Ok(out)
+            }
+            1 | 255 => {
+                if self.mapping_family == 1 && self.channels > 8 {
+                    return Err(CodecError::new(
+                        CodecErrorKind::InvalidChannelCount,
+                        "OpusHead Family 1 のチャネル数は 1..=8 である必要があります",
+                    ));
+                }
+                if self.stream_count == 0 || self.coupled_count > self.stream_count {
+                    return Err(CodecError::new(
+                        CodecErrorKind::InvalidParameter,
+                        "OpusHead の stream_count / coupled_count の関係が不正です",
+                    ));
+                }
+                let total_coded =
+                    (self.stream_count as u16).saturating_add(self.coupled_count as u16);
+                if total_coded > 255 || self.channel_mapping.len() != (self.channels as usize) {
+                    return Err(CodecError::new(
+                        CodecErrorKind::InvalidParameter,
+                        "OpusHead のマッピングテーブル長または総チャネル数が不正です",
+                    ));
+                }
+                for &m in &self.channel_mapping {
+                    if m != 255 && (m as u16) >= total_coded {
+                        return Err(CodecError::new(
+                            CodecErrorKind::InvalidParameter,
+                            "OpusHead のマッピング値が符号化チャネル数範囲外です",
+                        ));
+                    }
+                }
+                let mut out = Vec::with_capacity(21usize.saturating_add(self.channels as usize));
+                out.extend_from_slice(&OPUS_HEAD_MAGIC);
+                out.push(self.version);
+                out.push(self.channels);
+                out.extend_from_slice(&self.pre_skip.to_le_bytes());
+                out.extend_from_slice(&self.input_sample_rate.to_le_bytes());
+                out.extend_from_slice(&self.output_gain_q8.to_le_bytes());
+                out.push(self.mapping_family);
+                out.push(self.stream_count);
+                out.push(self.coupled_count);
+                out.extend_from_slice(&self.channel_mapping);
+                Ok(out)
+            }
+            _ => Err(CodecError::new(
+                CodecErrorKind::UnsupportedContainer,
+                "未対応の OpusHead channel mapping family です（0 / 1 / 255 のみ対応）",
+            )),
+        }
+    }
 }
 
 /// `OpusTags` の単一 `KEY=VALUE` エントリです。
@@ -317,6 +393,95 @@ impl OpusTags {
             r128_album_gain_q8: None,
             loop_info: None,
         }
+    }
+
+    /// ベンダ文字列とコメントエントリ群を検証して `OpusTags` を構築します。
+    pub fn create(
+        vendor: &str,
+        entries: Vec<OpusTagEntry>,
+        quota: &CodecQuota,
+    ) -> CodecResult<Self> {
+        let mut total_meta = vendor.len() as u64;
+        quota.validate_metadata_bytes(total_meta)?;
+        if entries.len() > quota.max_chunks() {
+            return Err(CodecError::new(
+                CodecErrorKind::QuotaExceeded,
+                "OpusTags のコメント件数がクォータ上限を超過しました",
+            ));
+        }
+        for e in &entries {
+            if e.key.is_empty() || e.key.contains('=') {
+                return Err(CodecError::new(
+                    CodecErrorKind::InvalidParameter,
+                    "OpusTags コメントのキー名は非空かつ '=' を含まない必要があります",
+                ));
+            }
+            let item_len = (e.key.len() as u64)
+                .saturating_add(1)
+                .saturating_add(e.value.len() as u64);
+            total_meta = total_meta
+                .checked_add(item_len)
+                .ok_or_else(|| CodecError::from_kind(CodecErrorKind::QuotaExceeded))?;
+            quota.validate_metadata_bytes(total_meta)?;
+        }
+        let r128_track_gain_q8 =
+            find_first_value(&entries, &["R128_TRACK_GAIN"]).and_then(parse_ascii_i16);
+        let r128_album_gain_q8 =
+            find_first_value(&entries, &["R128_ALBUM_GAIN"]).and_then(parse_ascii_i16);
+        let loop_info = extract_loop_info(&entries);
+        Ok(Self {
+            vendor: String::from(vendor),
+            entries,
+            r128_track_gain_q8,
+            r128_album_gain_q8,
+            loop_info,
+        })
+    }
+
+    /// RFC 7845 §5.2 に従い `OpusTags` パケットをシリアライズします。
+    pub fn encode_packet(&self, quota: &CodecQuota) -> CodecResult<Vec<u8>> {
+        let mut total_meta = self.vendor.len() as u64;
+        quota.validate_metadata_bytes(total_meta)?;
+        if self.entries.len() > quota.max_chunks() {
+            return Err(CodecError::new(
+                CodecErrorKind::QuotaExceeded,
+                "OpusTags のコメント件数がクォータ上限を超過しました",
+            ));
+        }
+        let vendor_len_u32 = u32::try_from(self.vendor.len())
+            .map_err(|_| CodecError::from_kind(CodecErrorKind::ArithmeticOverflow))?;
+        let count_u32 = u32::try_from(self.entries.len())
+            .map_err(|_| CodecError::from_kind(CodecErrorKind::ArithmeticOverflow))?;
+        let mut out = Vec::with_capacity(16usize.saturating_add(self.vendor.len()));
+        out.extend_from_slice(&OPUS_TAGS_MAGIC);
+        out.extend_from_slice(&vendor_len_u32.to_le_bytes());
+        out.extend_from_slice(self.vendor.as_bytes());
+        out.extend_from_slice(&count_u32.to_le_bytes());
+        for e in &self.entries {
+            if e.key.is_empty() || e.key.contains('=') {
+                return Err(CodecError::new(
+                    CodecErrorKind::InvalidParameter,
+                    "OpusTags コメントのキー名は非空かつ '=' を含まない必要があります",
+                ));
+            }
+            let item_len = e
+                .key
+                .len()
+                .checked_add(1)
+                .and_then(|v| v.checked_add(e.value.len()))
+                .ok_or_else(|| CodecError::from_kind(CodecErrorKind::ArithmeticOverflow))?;
+            total_meta = total_meta
+                .checked_add(item_len as u64)
+                .ok_or_else(|| CodecError::from_kind(CodecErrorKind::QuotaExceeded))?;
+            quota.validate_metadata_bytes(total_meta)?;
+            let item_len_u32 = u32::try_from(item_len)
+                .map_err(|_| CodecError::from_kind(CodecErrorKind::ArithmeticOverflow))?;
+            out.extend_from_slice(&item_len_u32.to_le_bytes());
+            out.extend_from_slice(e.key.as_bytes());
+            out.push(b'=');
+            out.extend_from_slice(e.value.as_bytes());
+        }
+        Ok(out)
     }
 
     /// `OpusTags` パケットを `CodecQuota` 防御付きで解析します。

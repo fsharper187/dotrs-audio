@@ -1,8 +1,15 @@
-# dotrs-audio (v0.1.8)
+# dotrs-audio (v0.1.9)
 
 `dotrs` v1.3 を基盤とする、外部 crates.io 依存ゼロ・`#![no_std]` クロスプラットフォーム オーディオライブラリです。
 
-## 主な特徴（v0.1.8：Phase C 第 9 弾）
+## 主な特徴（v0.1.9：Phase C 第 10 弾）
+
+- **Opus（IETF RFC 6716 / RFC 8251）パケットエンコーダ ＆ RFC 7845 Ogg Opus ストリーミングエンコーダ統合（`opus` / `codec-opus`）**
+  - **双方向 `OpusRangeEncoder` ＆ 全 3 モード・全 32 TOC 構成**：`RangeDecoder` と完全鏡像の前方算術レンジ符号＋後方生ビット共有（VBR 最小サイズ確定・CBR 固定長パディング確定・1/8 bit `tell_frac`）、SILK-only（閉ループ LTP/LPC・2 段 NLSF VQ・Shell 符号化・LBRR In-band FEC）、CELT-only（120 サンプル TDAC 順方向 MDCT・21 eBands・高速 PVQ + CWRS）、Hybrid（単一レンジコーダ協調・40 サンプル遅延整合）をクリーンルーム実装。
+  - **CBR / CVBR / VBR ビットレート制御 ＆ マルチストリーム**：`OpusApplication::{Voip, Audio, LowDelay}`、`OpusModePolicy::{Auto, ForceSilk, ForceHybrid, ForceCelt}`、`OpusBitrateMode::{Vbr, Cvbr, Cbr}`、Family `0 / 1 / 255` 対応 `OpusMultistreamEncoder`（RFC 6716 Appendix B 自己区切り結合）を提供。
+  - **RFC 7845 `OggOpusEncoder<W>`（`AudioEncoder` 実装）**：BOS 単独 `OpusHead`・独立 `OpusTags`（既定ベンダ `"dotrs-audio 0.1.9"`・ゲーム用ループタグ `LOOPSTART` / `LOOPLENGTH` / `LOOPEND`）・任意入力レート→48 kHz 決定論リサンプル・`pre_skip` 遅延補償＆EOS `granule_position` サンプル精度トリム・ファサード `encode_opus_bytes` / `encode_opus_file` を完備。
+
+## 継承機能（v0.1.8：Phase C 第 9 弾）
 
 - **Opus（IETF RFC 6716 / RFC 8251）パケットデコーダ ＆ RFC 7845 Ogg Opus ストリーミングデコーダ統合（`opus` / `codec-opus`）**
   - **TOC 全 32 構成・双方向 `RangeDecoder`**：Code `0 / 1 / 2 / 3`（CBR / VBR / RFC 8251 §4 パディング検証・120 ms 上限防御）・Appendix B 自己区切りマルチストリーム分割・前方算術レンジ＋後方生ビット共有 `RangeDecoder`（1/8 bit 精密 `tell_frac`・Laplace 復号）をクリーンルーム実装。
@@ -595,6 +602,31 @@ pub fn decode_opus_demo(opus_ogg: &[u8]) -> Result<(Option<u64>, usize), dotrs_a
         .conceal_packet_f32(960, &mut concealed)
         .map_err(dotrs_audio::codec::map_codec_error)?;
     Ok((info.total_frames, pcm.len()))
+}
+```
+
+### Opus / Ogg Opus エンコード・ギャップレス往復例（v0.1.9）
+
+```rust
+use dotrs_audio::AudioQuota;
+use dotrs_audio::codec::{
+    OggOpusEncodeOptions, OpusApplication, OpusBitrateMode, OpusEncodeOptions,
+    decode_opus_bytes_with_loop, encode_opus_bytes_with_options,
+};
+
+pub fn roundtrip_opus_ogg(pcm_48k: &[f32]) -> Result<usize, dotrs_audio::AudioError> {
+    let aq = AudioQuota::new();
+    let pkt_opts = OpusEncodeOptions::new()
+        .with_application(OpusApplication::Audio)
+        .with_bitrate_mode(OpusBitrateMode::Cvbr)
+        .with_bitrate_bps(96_000);
+    let opts = OggOpusEncodeOptions::new()
+        .with_packet_options(pkt_opts)
+        .with_loop_start(480)
+        .with_loop_length(1_920);
+    let ogg = encode_opus_bytes_with_options(pcm_48k, 48_000, 2, &opts, &aq)?;
+    let (_info, _loop_info, decoded) = decode_opus_bytes_with_loop(&ogg, &aq)?;
+    Ok(decoded.len())
 }
 ```
 

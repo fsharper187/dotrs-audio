@@ -188,8 +188,12 @@ pub fn normalize_pvq_pulses(pulses: &[i32], out: &mut [f32]) -> f32 {
     MathF::sqrt(energy)
 }
 
+/// 整数パルスベクトル `pulses[..n]` を CWRS インデックスへ順変換し `(K, idx)` を返します。
+pub fn cwrs_encode_pulses(pulses: &[i32]) -> (usize, u64) {
+    cwrs_rank_pulses(pulses)
+}
+
 /// 整数パルスベクトル `pulses[..n]` を CWRS インデックスへ順変換します（テスト・往復検証用）。
-#[allow(dead_code)]
 pub(crate) fn cwrs_rank_pulses(pulses: &[i32]) -> (usize, u64) {
     let n = pulses.len();
     let mut k = 0usize;

@@ -128,6 +128,37 @@ impl<W: CodecWrite> OggMuxer<W> {
         Self::new(writer, OggMuxOptions::new())
     }
 
+    /// 既に書き出し済みのヘッダページ群に継続する形でマルチプレクサを構築します。
+    #[cfg(feature = "opus")]
+    pub(crate) fn resume_after_headers(
+        writer: W,
+        options: OggMuxOptions,
+        page_sequence: u32,
+        pages_written: u64,
+        packets_written: u64,
+        bytes_written: u64,
+    ) -> Self {
+        let serial = options.stream_serial();
+        Self {
+            writer,
+            options,
+            stream_serial: serial,
+            page_sequence,
+            bos_written: true,
+            eos_written: false,
+            pending_segments: Vec::with_capacity(OGG_MAX_SEGMENTS),
+            pending_body: Vec::new(),
+            page_starts_continued: false,
+            page_is_bos: false,
+            page_is_eos: false,
+            page_has_completed_packet: false,
+            page_last_completed_granule: OGG_GRANULE_UNKNOWN,
+            pages_written,
+            packets_written,
+            bytes_written,
+        }
+    }
+
     pub const fn pages_written(&self) -> u64 {
         self.pages_written
     }

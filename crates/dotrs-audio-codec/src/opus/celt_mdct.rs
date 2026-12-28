@@ -225,6 +225,52 @@ fn imdct_celt_fft_exact_f32(spectrum: &[f32], out_time: &mut [f32]) {
     }
 }
 
+/// 偶数長 `N` の非スケール DCT-IV（`out[k] = sum_r input[r] * cos(PI/N * (r + 0.5) * (k + 0.5))`）を
+/// `mixed_radix_fft_rec` で O(N log N) 計算します（エンコーダ順方向 MDCT 用）。
+pub(crate) fn dct4_unscaled_f32(input: &[f32], out: &mut [f32]) {
+    let n = input.len();
+    if n == 0 || out.len() < n || (n & 1) != 0 {
+        return;
+    }
+    let m = n / 2;
+    let mut re = vec![0.0f32; m];
+    let mut im = vec![0.0f32; m];
+
+    for q in 0..m {
+        let a = input.get(q.saturating_mul(2)).copied().unwrap_or(0.0f32);
+        let b = input
+            .get(n.saturating_sub(1).saturating_sub(q.saturating_mul(2)))
+            .copied()
+            .unwrap_or(0.0f32);
+        let ang = -(MathF::PI * (q as f32)) / (n as f32);
+        let (s, c) = MathF::sin_cos(ang);
+        if let Some(d) = re.get_mut(q) {
+            *d = a * c - b * s;
+        }
+        if let Some(d) = im.get_mut(q) {
+            *d = a * s + b * c;
+        }
+    }
+
+    mixed_radix_fft_rec(&mut re, &mut im, m, false);
+
+    let four_n = (n as f32) * 4.0f32;
+    for r in 0..m {
+        let zr = re.get(r).copied().unwrap_or(0.0f32);
+        let zi = im.get(r).copied().unwrap_or(0.0f32);
+        let phi = -(MathF::PI * ((r.saturating_mul(4).saturating_add(1)) as f32)) / four_n;
+        let (sp, cp) = MathF::sin_cos(phi);
+        let wr = zr * cp - zi * sp;
+        let wi = zr * sp + zi * cp;
+        if let Some(d) = out.get_mut(r.saturating_mul(2)) {
+            *d = if wr.is_finite() { wr } else { 0.0f32 };
+        }
+        if let Some(d) = out.get_mut(n.saturating_sub(1).saturating_sub(r.saturating_mul(2))) {
+            *d = if wi.is_finite() { -wi } else { 0.0f32 };
+        }
+    }
+}
+
 /// CELT 低遅延サイン/Vorbis 窓（`sin(pi/2 * sin^2(pi*(i+0.5)/(2*overlap)))`）を生成します。
 pub(crate) fn compute_celt_window(overlap: usize) -> Vec<f32> {
     let mut win = Vec::with_capacity(overlap);

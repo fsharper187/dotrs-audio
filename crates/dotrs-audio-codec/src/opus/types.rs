@@ -144,11 +144,12 @@ pub enum OpusMode {
 }
 
 /// Opus 単一フレーム長種別です。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum OpusFrameDuration {
     Ms2_5,
     Ms5,
     Ms10,
+    #[default]
     Ms20,
     Ms40,
     Ms60,
@@ -401,6 +402,51 @@ impl OpusPacketToc {
         }
         let s = if stereo { 1u8 } else { 0u8 };
         Ok((config << 3) | (s << 2) | frame_code)
+    }
+
+    /// モード・帯域幅・フレーム長から RFC 6716 Table 2 の `config`（0..=31）を逆引きします。
+    pub const fn config_from_parts(
+        mode: OpusMode,
+        bandwidth: OpusBandwidth,
+        frame_duration: OpusFrameDuration,
+    ) -> Option<u8> {
+        match (mode, bandwidth, frame_duration) {
+            (OpusMode::SilkOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms10) => Some(0),
+            (OpusMode::SilkOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms20) => Some(1),
+            (OpusMode::SilkOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms40) => Some(2),
+            (OpusMode::SilkOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms60) => Some(3),
+            (OpusMode::SilkOnly, OpusBandwidth::Mediumband, OpusFrameDuration::Ms10) => Some(4),
+            (OpusMode::SilkOnly, OpusBandwidth::Mediumband, OpusFrameDuration::Ms20) => Some(5),
+            (OpusMode::SilkOnly, OpusBandwidth::Mediumband, OpusFrameDuration::Ms40) => Some(6),
+            (OpusMode::SilkOnly, OpusBandwidth::Mediumband, OpusFrameDuration::Ms60) => Some(7),
+            (OpusMode::SilkOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms10) => Some(8),
+            (OpusMode::SilkOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms20) => Some(9),
+            (OpusMode::SilkOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms40) => Some(10),
+            (OpusMode::SilkOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms60) => Some(11),
+            (OpusMode::Hybrid, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms10) => Some(12),
+            (OpusMode::Hybrid, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms20) => Some(13),
+            (OpusMode::Hybrid, OpusBandwidth::Fullband, OpusFrameDuration::Ms10) => Some(14),
+            (OpusMode::Hybrid, OpusBandwidth::Fullband, OpusFrameDuration::Ms20) => Some(15),
+            (OpusMode::CeltOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms2_5) => Some(16),
+            (OpusMode::CeltOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms5) => Some(17),
+            (OpusMode::CeltOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms10) => Some(18),
+            (OpusMode::CeltOnly, OpusBandwidth::Narrowband, OpusFrameDuration::Ms20) => Some(19),
+            (OpusMode::CeltOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms2_5) => Some(20),
+            (OpusMode::CeltOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms5) => Some(21),
+            (OpusMode::CeltOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms10) => Some(22),
+            (OpusMode::CeltOnly, OpusBandwidth::Wideband, OpusFrameDuration::Ms20) => Some(23),
+            (OpusMode::CeltOnly, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms2_5) => {
+                Some(24)
+            }
+            (OpusMode::CeltOnly, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms5) => Some(25),
+            (OpusMode::CeltOnly, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms10) => Some(26),
+            (OpusMode::CeltOnly, OpusBandwidth::SuperWideband, OpusFrameDuration::Ms20) => Some(27),
+            (OpusMode::CeltOnly, OpusBandwidth::Fullband, OpusFrameDuration::Ms2_5) => Some(28),
+            (OpusMode::CeltOnly, OpusBandwidth::Fullband, OpusFrameDuration::Ms5) => Some(29),
+            (OpusMode::CeltOnly, OpusBandwidth::Fullband, OpusFrameDuration::Ms10) => Some(30),
+            (OpusMode::CeltOnly, OpusBandwidth::Fullband, OpusFrameDuration::Ms20) => Some(31),
+            _ => None,
+        }
     }
 
     /// TOC が示すチャネル数（1 または 2）を返します。

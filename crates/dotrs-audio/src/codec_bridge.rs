@@ -33,7 +33,10 @@ use dotrs_audio_codec::{
     probe_ogg_bytes,
 };
 #[cfg(feature = "codec-opus")]
-use dotrs_audio_codec::{OpusDecodedAudio, decode_opus_bytes_f32, decode_opus_bytes_f32_with_loop};
+use dotrs_audio_codec::{
+    OggOpusEncodeOptions, OpusDecodedAudio, decode_opus_bytes_f32, decode_opus_bytes_f32_with_loop,
+    encode_opus_bytes_f32,
+};
 #[cfg(feature = "codec-qoa")]
 use dotrs_audio_codec::{QoaEncodeOptions, encode_qoa_bytes_f32};
 #[cfg(feature = "codec-vorbis")]
@@ -49,7 +52,9 @@ use dotrs_audio_codec::{
 #[cfg(all(feature = "codec-mp3", feature = "fs"))]
 use dotrs_audio_codec::{decode_mp3_file_f32, decode_mp3_file_f32_with_gapless};
 #[cfg(all(feature = "codec-opus", feature = "fs"))]
-use dotrs_audio_codec::{decode_opus_file_f32, decode_opus_file_f32_with_loop};
+use dotrs_audio_codec::{
+    decode_opus_file_f32, decode_opus_file_f32_with_loop, write_opus_file_f32,
+};
 #[cfg(all(feature = "codec-vorbis", feature = "fs"))]
 use dotrs_audio_codec::{decode_vorbis_file_f32, decode_vorbis_file_f32_with_loop};
 #[cfg(all(feature = "codec-ogg", feature = "fs"))]
@@ -562,6 +567,85 @@ pub fn decode_opus_file_with_loop(
     quota: &AudioQuota,
 ) -> Result<OpusDecodedAudio<f32>, AudioError> {
     decode_opus_file_with_loop_path(path.as_path(), quota)
+}
+
+/// インターリーブ `f32` PCM を既定オプションで Ogg Opus バイト列へ符号化します。
+#[cfg(feature = "codec-opus")]
+pub fn encode_opus_bytes(
+    interleaved: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    quota: &AudioQuota,
+) -> Result<Vec<u8>, AudioError> {
+    let opts = OggOpusEncodeOptions::new();
+    encode_opus_bytes_with_options(interleaved, sample_rate, channels, &opts, quota)
+}
+
+/// インターリーブ `f32` PCM を指定オプションで Ogg Opus バイト列へ符号化します。
+#[cfg(feature = "codec-opus")]
+pub fn encode_opus_bytes_with_options(
+    interleaved: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    options: &OggOpusEncodeOptions,
+    quota: &AudioQuota,
+) -> Result<Vec<u8>, AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    encode_opus_bytes_f32(interleaved, sample_rate, channels, options, &cq).map_err(map_codec_error)
+}
+
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+fn write_opus_file_with_options_path(
+    path: Path<'_>,
+    interleaved: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    options: &OggOpusEncodeOptions,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    let cq = quota_to_codec_quota(quota);
+    write_opus_file_f32(path, interleaved, sample_rate, channels, options, &cq)
+        .map_err(map_codec_error)
+}
+
+/// インターリーブ `f32` PCM を既定オプションで Ogg Opus ファイルへ書き出します。
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub fn encode_opus_file(
+    path: impl AsPath,
+    interleaved: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    let opts = OggOpusEncodeOptions::new();
+    write_opus_file_with_options_path(
+        path.as_path(),
+        interleaved,
+        sample_rate,
+        channels,
+        &opts,
+        quota,
+    )
+}
+
+/// インターリーブ `f32` PCM を指定オプションで Ogg Opus ファイルへ書き出します。
+#[cfg(all(feature = "codec-opus", feature = "fs"))]
+pub fn write_opus_file_with_options(
+    path: impl AsPath,
+    interleaved: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    options: &OggOpusEncodeOptions,
+    quota: &AudioQuota,
+) -> Result<(), AudioError> {
+    write_opus_file_with_options_path(
+        path.as_path(),
+        interleaved,
+        sample_rate,
+        channels,
+        options,
+        quota,
+    )
 }
 
 /// MP3 バイト列を `AudioQuota` 防御付きで全フレーム `f32` へ復号します。

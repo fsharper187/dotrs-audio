@@ -25,6 +25,8 @@ mod test_codec_ogg_seek;
 mod test_codec_opus_builder;
 mod test_codec_opus_core;
 mod test_codec_opus_dsp;
+mod test_codec_opus_enc_core;
+mod test_codec_opus_enc_stream;
 mod test_codec_opus_stream;
 mod test_codec_qoa;
 mod test_codec_rf64_w64;
@@ -664,6 +666,38 @@ const TEST_CASES: &[(&str, TestFn)] = &[
     (
         "Opus 3 環境 0 ULP 完全一致ダイジェスト検証",
         test_codec_opus_stream::test_opus_three_env_zero_ulp_digests,
+    ),
+    (
+        "Opus RangeEncoder 鏡像 VBR/CBR・tell/tell_frac 往復検証",
+        test_codec_opus_enc_core::test_opus_range_encoder_mirror_vbr_cbr_and_tell,
+    ),
+    (
+        "Opus SILK-only 全帯域/フレーム長・LBRR FEC 往復検証",
+        test_codec_opus_enc_core::test_opus_silk_only_all_configs_and_lbrr_fec,
+    ),
+    (
+        "Opus CELT-only 全帯域/フレーム長・トランジェント往復検証",
+        test_codec_opus_enc_core::test_opus_celt_only_all_configs_snr_and_transient,
+    ),
+    (
+        "Opus Hybrid SWB/FB モノ/ステレオ往復検証",
+        test_codec_opus_enc_core::test_opus_hybrid_swb_fb_mono_stereo_roundtrip,
+    ),
+    (
+        "Opus エンコーダ CBR/CVBR/VBR ビットレート制御検証",
+        test_codec_opus_enc_stream::test_opus_bitrate_modes_cbr_cvbr_vbr,
+    ),
+    (
+        "Ogg Opus ギャップレス往復・Multistream・ループタグ・ファサード検証",
+        test_codec_opus_enc_stream::test_ogg_opus_gapless_multistream_tags_seek_and_facade,
+    ),
+    (
+        "Opus エンコーダ 異常系・RFC 6716 不成立・CodecQuota 防御検証",
+        test_codec_opus_enc_stream::test_opus_encoder_invalid_params_and_quota_defense,
+    ),
+    (
+        "Opus エンコーダ 3 環境 0 ULP 完全一致ダイジェスト検証",
+        test_codec_opus_enc_stream::test_opus_encoder_three_env_zero_ulp_digests,
     ),
 ];
 

@@ -558,6 +558,37 @@ fn probe_panic(_info: &core::panic::PanicInfo<'_>) -> ! {
         "__opus_probe__.opus",
         &aq,
     ));
+    let opus_enc_opts = dotrs_audio::codec::OpusEncodeOptions::new()
+        .with_application(dotrs_audio::codec::OpusApplication::Audio)
+        .with_bitrate_bps(64_000);
+    if let Ok(mut oenc) = dotrs_audio::codec::OpusPacketEncoder::create(
+        48_000,
+        2,
+        opus_enc_opts,
+        dotrs_audio::codec::CodecQuota::new(),
+    ) {
+        let pcm_in = [0.0f32; 1_920];
+        let mut pkt_out = alloc::vec::Vec::new();
+        let _ = black_box(oenc.encode_frame_f32(&pcm_in, &mut pkt_out));
+    }
+    let ogg_opus_enc_opts = dotrs_audio::codec::OggOpusEncodeOptions::new()
+        .with_packet_options(opus_enc_opts)
+        .with_loop_start(0)
+        .with_loop_length(960);
+    let _ = black_box(dotrs_audio::codec::encode_opus_bytes_with_options(
+        &codec_wave,
+        48_000,
+        1,
+        &ogg_opus_enc_opts,
+        &aq,
+    ));
+    let _ = black_box(dotrs_audio::codec::encode_opus_file(
+        "__opus_enc_probe__.opus",
+        &codec_wave,
+        48_000,
+        1,
+        &aq,
+    ));
     let _ = black_box(LINK_ANCHOR(16));
     dotrs::runtime::exit_process(101)
 }
